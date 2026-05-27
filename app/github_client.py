@@ -1,0 +1,47 @@
+import os
+import logging
+from github import Github, Auth
+from github.GithubException import GithubException
+
+logger = logging.getLogger(__name__)
+
+class GitHubAppClient:
+    def __init__(self):
+        self.app_id = os.environ.get("GITHUB_APP_ID")
+        self.private_key_path = os.environ.get("GITHUB_PRIVATE_KEY_PATH", "private-key.pem")
+
+        if not self.app_id:
+            logger.warning("GITHUB_APP_ID is not set.")
+
+        try:
+            with open(self.private_key_path, "r") as key_file:
+                self.private_key = key_file.read()
+        except FileNotFoundError:
+            logger.warning(f"Private key file not found at {self.private_key_path}")
+            self.private_key = ""
+
+    def get_installation_client(self, installation_id: int) -> Github:
+        """
+        Authenticates as a specific GitHub App installation.
+        """
+        auth = Auth.AppAuth(
+            self.app_id,
+            self.private_key
+        ).get_installation_auth(installation_id)
+
+        return Github(auth=auth)
+
+    def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, comment_body: str) -> None:
+        """
+        Posts a comment on a specific Pull Request.
+        """
+        try:
+            client = self.get_installation_client(installation_id)
+            repo = client.get_repo(repo_full_name)
+            pr = repo.get_pull(pr_number)
+            pr.create_issue_comment(comment_body)
+            logger.info(f"Successfully posted comment on PR #{pr_number} in {repo_full_name}")
+        except GithubException as e:
+            logger.error(f"GitHub API Error posting comment to PR #{pr_number} in {repo_full_name}: {e}")
+        except Exception as e:
+            logger.error(f"Unexpected error posting comment to PR #{pr_number} in {repo_full_name}: {e}")
