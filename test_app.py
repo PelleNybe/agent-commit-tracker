@@ -1,0 +1,41 @@
+from fastapi.testclient import TestClient
+from app.main import app
+import hmac
+import hashlib
+import json
+
+client = TestClient(app)
+
+def test_webhook_missing_signature():
+    response = client.post("/webhook", json={"pull_request": {"number": 123}})
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Missing X-Hub-Signature-256 header"}
+
+def test_webhook_invalid_signature(monkeypatch):
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+    response = client.post(
+        "/webhook",
+        json={"pull_request": {"number": 123}},
+        headers={"X-Hub-Signature-256": "sha256=invalid"}
+    )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Invalid webhook signature"}
+
+def test_webhook_valid_signature(monkeypatch):
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+
+    payload = {"pull_request": {"number": 123}}
+    body = json.dumps(payload).encode("utf-8")
+
+    mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
+    signature = f"sha256={mac.hexdigest()}"
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": signature}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Webhook processed successfully"}
