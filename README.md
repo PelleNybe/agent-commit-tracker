@@ -33,3 +33,5 @@ Follow these steps to run the microservice locally for testing.
 ```bash
 git clone [https://github.com/PelleNybe/agent-commit-tracker.git](https://github.com/PelleNybe/agent-commit-tracker.git)
 cd agent-commit-tracker
+
+test
