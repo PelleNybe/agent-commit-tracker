@@ -47,12 +47,9 @@ async def github_webhook(
     if parsed_data:
         pr_number, repo_full_name, installation_id, ai_context = parsed_data
 
-        # Format the comment body
-        comment_body = (
-            f"🤖 **Agent-Commit Tracker Report**\n\n"
-            f"**Type:** {ai_context.get('conversation_type')}\n"
-            f"**Instruction:** {ai_context.get('instruction')}\n"
-        )
+        if ai_context is None:
+            logger.info(f"No AI Context found for PR #{pr_number}. Ignored.")
+            return {"status": "success", "message": "No AI Context found. Ignored."}
 
         # Post the comment to the PR
         # This could be pushed to a background task in a real production app to return to GitHub faster
@@ -60,7 +57,7 @@ async def github_webhook(
             installation_id=installation_id,
             repo_full_name=repo_full_name,
             pr_number=pr_number,
-            comment_body=comment_body
+            ai_context=ai_context
         )
 
         return {"status": "success", "message": f"Comment posted on PR #{pr_number}"}

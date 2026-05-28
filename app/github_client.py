@@ -1,5 +1,6 @@
 import os
 import logging
+from typing import Dict
 from github import Github, Auth
 from github.GithubException import GithubException
 
@@ -31,10 +32,18 @@ class GitHubAppClient:
 
         return Github(auth=auth)
 
-    def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, comment_body: str) -> None:
+    def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str]) -> None:
         """
         Posts a comment on a specific Pull Request.
         """
+        comment_body = (
+            "🤖 **Agent-Commit Tracker Report**\n\n"
+            "| Field | Value |\n"
+            "|---|---|\n"
+            f"| **Type** | {ai_context.get('conversation_type', 'Unknown')} |\n"
+            f"| **Instruction** | {ai_context.get('instruction', 'Unknown')} |\n"
+        )
+
         try:
             client = self.get_installation_client(installation_id)
             repo = client.get_repo(repo_full_name)
