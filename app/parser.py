@@ -1,30 +1,48 @@
 import logging
+import re
 from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-def extract_ai_context(pr_body_or_commits: str) -> Dict[str, str]:
+def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
     """
-    Mock function to extract AI context from PR body or commits.
+    Extract AI context from PR body or commits.
+    Looks for a hidden markdown comment or plain text block indicating AI context.
     """
-    # In a real scenario, this would parse the PR body or commits to determine
-    # if it's a new conversation and extract instructions.
+    if not pr_body_or_commits:
+        return None
 
-    # Simple mock logic based on keyword
-    body = pr_body_or_commits.lower() if pr_body_or_commits else ""
-
-    if "continue" in body:
+    # 1. Try to find the hidden markdown comment format:
+    # <!-- AI Context: Ongoing Conversation | Instruction: <Instruction> -->
+    hidden_match = re.search(
+        r"<!--\s*AI Context:\s*(?P<type>[^|]+?)\s*\|\s*Instruction:\s*(?P<instruction>.*?)\s*-->",
+        pr_body_or_commits,
+        re.IGNORECASE | re.DOTALL
+    )
+    if hidden_match:
         return {
-            "conversation_type": "Ongoing Conversation",
-            "instruction": "Continue with the previous plan."
-        }
-    else:
-        return {
-            "conversation_type": "New Conversation",
-            "instruction": "Initial request to solve the problem."
+            "conversation_type": hidden_match.group("type").strip(),
+            "instruction": hidden_match.group("instruction").strip()
         }
 
-async def parse_pull_request_payload(payload: Dict[str, Any]) -> Optional[Tuple[int, str, int, Dict[str, str]]]:
+    # 2. Try to find the plain text format:
+    # AI Context: New Conversation
+    # Instruction: <Instruction>
+    # (Ends at a double newline or end of string)
+    plain_match = re.search(
+        r"AI Context:\s*(?P<type>[^\r\n]+)[\r\n]+Instruction:\s*(?P<instruction>.*?)(?:\n\s*\n|$)",
+        pr_body_or_commits,
+        re.IGNORECASE | re.DOTALL
+    )
+    if plain_match:
+        return {
+            "conversation_type": plain_match.group("type").strip(),
+            "instruction": plain_match.group("instruction").strip()
+        }
+
+    return None
+
+async def parse_pull_request_payload(payload: Dict[str, Any]) -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
     """
     Parses the JSON payload from a Pull Request webhook.
     Returns a tuple of (pr_number, repo_full_name, installation_id, ai_context)
