@@ -14,12 +14,14 @@ class GitHubAppClient:
         if not self.app_id:
             logger.warning("GITHUB_APP_ID is not set.")
 
-        try:
-            with open(self.private_key_path, "r") as key_file:
-                self.private_key = key_file.read()
-        except FileNotFoundError:
-            logger.warning(f"Private key file not found at {self.private_key_path}")
-            self.private_key = ""
+        self.private_key = os.environ.get("GITHUB_PRIVATE_KEY")
+        if not self.private_key:
+            try:
+                with open(self.private_key_path, "r") as key_file:
+                    self.private_key = key_file.read()
+            except FileNotFoundError:
+                logger.warning(f"Private key file not found at {self.private_key_path}")
+                self.private_key = ""
 
     def get_installation_client(self, installation_id: int) -> Github:
         """
