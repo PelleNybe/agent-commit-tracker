@@ -25,3 +25,41 @@ def test_extract_ai_context_no_context():
 def test_extract_ai_context_empty():
     assert extract_ai_context("") is None
     assert extract_ai_context(None) is None
+
+def test_extract_ai_context_advanced_regex():
+    # Test cases that previously failed and are handled by the new regex
+
+    # Type= format
+    body = "<!-- AI Context: Type=New Conversation | Prompt=Verifiera att molnservern... -->"
+    context = extract_ai_context(body)
+    assert context is not None
+    assert context["conversation_type"] == "New Conversation"
+    assert context["instruction"] == "Verifiera att molnservern..."
+
+    # Conversation Type= format
+    body = "<!-- AI Context: Conversation Type=New Conversation | Prompt = Verifiera att molnservern... -->"
+    context = extract_ai_context(body)
+    assert context is not None
+    assert context["conversation_type"] == "New Conversation"
+    assert context["instruction"] == "Verifiera att molnservern..."
+
+    # Tight spacing
+    body = "<!--AI Context:Conversation Type = New Conversation| Prompt=Verifiera att molnservern...-->"
+    context = extract_ai_context(body)
+    assert context is not None
+    assert context["conversation_type"] == "New Conversation"
+    assert context["instruction"] == "Verifiera att molnservern..."
+
+    # Plain text Type= format
+    body = "AI Context: Type=New Conversation\nPrompt=Verifiera att molnservern...\n\n"
+    context = extract_ai_context(body)
+    assert context is not None
+    assert context["conversation_type"] == "New Conversation"
+    assert context["instruction"] == "Verifiera att molnservern..."
+
+    # Plain text format with varied spacing and 'Instruction='
+    body = "AI Context: Conversation Type =  Bug Fix \nInstruction =    Fix the login issue   \n\n"
+    context = extract_ai_context(body)
+    assert context is not None
+    assert context["conversation_type"] == "Bug Fix"
+    assert context["instruction"] == "Fix the login issue"

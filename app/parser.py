@@ -14,8 +14,9 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
 
     # 1. Try to find the hidden markdown comment format:
     # <!-- AI Context: Ongoing Conversation | Instruction: <Instruction> -->
+    # <!-- AI Context: Type=New Conversation | Prompt=Verifiera att molnservern... -->
     hidden_match = re.search(
-        r"<!--\s*AI Context:\s*(?P<type>[^|]+?)\s*\|\s*Instruction:\s*(?P<instruction>.*?)\s*-->",
+        r"<!--\s*AI Context:\s*(?:(?:Conversation\s+)?Type\s*[:=]\s*)?(?P<type>[^|]+?)\s*\|\s*(?:Instruction|Prompt)\s*[:=]\s*(?P<instruction>.*?)\s*-->",
         pr_body_or_commits,
         re.IGNORECASE | re.DOTALL
     )
@@ -30,7 +31,7 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
     # Instruction: <Instruction>
     # (Ends at a double newline or end of string)
     plain_match = re.search(
-        r"AI Context:\s*(?P<type>[^\r\n]+)[\r\n]+Instruction:\s*(?P<instruction>.*?)(?:\n\s*\n|$)",
+        r"AI Context:\s*(?:(?:Conversation\s+)?Type\s*[:=]\s*)?(?P<type>[^\r\n]+?)[\r\n]+(?:Instruction|Prompt)\s*[:=]\s*(?P<instruction>.*?)(?:\n\s*\n|$)",
         pr_body_or_commits,
         re.IGNORECASE | re.DOTALL
     )
