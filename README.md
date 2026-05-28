@@ -1,35 +1,42 @@
-# 🤖 Agent-Commit Tracker
+<div align="center">
+  <img src="assets/agent-commit-tracker.jpg" alt="Agent-Commit Tracker Logo" width="400"/>
+  <br/>
+  <img src="assets/GitHub_Invertocat_White_Clearspace.png" alt="GitHub Logo" width="100"/>
+</div>
 
-**Bringing transparency and traceability to AI-generated code in GitHub.**
+# Agent-Commit Tracker
 
-As AI agents increasingly contribute to codebases, reviewers face a new challenge: understanding the context behind an AI-generated Pull Request. Was the agent given a single isolated prompt, or did it generate the code based on a long, ongoing conversation with historical context?
+![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
+![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?logo=google-cloud&logoColor=white)
 
-**Agent-Commit Tracker** is a GitHub App microservice built in Python (FastAPI). It listens to repository webhooks, analyzes commits from known AI agents, and automatically injects a metadata report into Pull Requests, detailing the exact prompt and conversation type (New vs. Ongoing).
+Agent-Commit Tracker is a custom, webhook-driven GitHub App that brings transparency to AI-generated code. It autonomously listens for Pull Request events, parses the PR body for hidden AI-generated context (stored in HTML comments), and automatically posts a cleanly formatted Markdown table as a comment in the PR thread.
 
----
+## 🚀 Key Features
 
-## 🚀 Features
-
-- **Real-time Webhook Processing:** Instantly catches new PRs and commits.
-- **Context Extraction:** Determines if the AI instruction was part of a *New Conversation* or an *Ongoing Conversation*.
-- **Automated PR Reporting:** Posts a clean, readable Markdown summary directly into the Pull Request for human reviewers.
-- **Security First:** Validates all incoming payloads using `X-Hub-Signature-256`.
-
----
+*   **Serverless Architecture**: Deployed on Google Cloud Run for zero-maintenance, scale-to-zero, and high availability.
+*   **Smart Parsing**: Uses robust regex to extract hidden metadata (Type and Prompt/Instruction) from PR descriptions.
+*   **Secure Authentication**: Validates incoming payloads using `GITHUB_WEBHOOK_SECRET` and authenticates actions using App ID and a direct Private Key string injection.
 
 ## 🛠️ Tech Stack
 
-- **Backend:** Python 3.10+, FastAPI
-- **Server:** Uvicorn
-- **Integration:** PyGithub, GitHub Webhooks
+*   **Python 3.11**
+*   **FastAPI**
+*   **Docker**
+*   **Google Cloud Run**
 
----
+## ⚙️ Configuration & Environment Variables
 
-## 💻 Local Development Setup
+The application requires the following environment variables to run successfully, especially for the Cloud Run deployment:
 
-Follow these steps to run the microservice locally for testing.
+*   `GITHUB_WEBHOOK_SECRET`: The secret token configured in your GitHub App settings to validate incoming webhook payloads.
+*   `GITHUB_APP_ID`: The unique identifier for your GitHub App.
+*   `GITHUB_PRIVATE_KEY`: The private key for your GitHub App. This takes the full string of the `.pem` file directly.
 
-### 1. Clone the repository
-```bash
-git clone [https://github.com/PelleNybe/agent-commit-tracker.git](https://github.com/PelleNybe/agent-commit-tracker.git)
-cd agent-commit-tracker
+## 🚢 Deployment & CI/CD
+
+The repository is configured for automated CI/CD. Container builds and deployments to Google Cloud Run are triggered automatically upon pushing to the `main` branch.
+
+## 👤 Author & Credits
+
+Created by Pelle Nyberg and [Corax CoLAB](https://coraxcolab.com).
