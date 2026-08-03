@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 import logging
 from typing import Optional
@@ -17,6 +18,19 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="Agent-Commit Tracker", description="A microservice to track AI agent commits.")
 github_client = GitHubAppClient()
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """
+    Middleware to add security headers to all responses.
+    """
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    return response
+
 @app.post("/webhook")
 async def github_webhook(
     request: Request,
@@ -29,13 +43,17 @@ async def github_webhook(
     """
     if x_github_event != "pull_request":
         logger.info(f"Ignoring non-pull_request event: {x_github_event}")
-        return {"status": "success", "message": "Event ignored"}
+        return JSONResponse(content={"status": "success", "message": "Event ignored"})
 
     try:
         payload = await request.json()
     except Exception as e:
         logger.error(f"Failed to parse JSON body: {e}")
-        return {"status": "error", "message": "Invalid JSON body"}
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body"})
+
+    if not isinstance(payload, dict):
+        logger.error("JSON payload is not a dictionary")
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
 
     if not isinstance(payload, dict):
         logger.error("JSON payload is not a dictionary")
@@ -44,7 +62,7 @@ async def github_webhook(
     action = payload.get("action")
     if action not in ["opened", "synchronize"]:
         logger.info(f"Ignoring pull_request action: {action}")
-        return {"status": "success", "message": f"Action '{action}' ignored"}
+        return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
     # Process the payload asynchronously
     parsed_data = await parse_pull_request_payload(payload)
@@ -54,7 +72,7 @@ async def github_webhook(
 
         if ai_context is None:
             logger.info(f"No AI Context found for PR #{pr_number}. Ignored.")
-            return {"status": "success", "message": "No AI Context found. Ignored."}
+            return JSONResponse(content={"status": "success", "message": "No AI Context found. Ignored."})
 
         # Post the comment to the PR in a background task
         # This prevents blocking the webhook response while waiting for the GitHub API
@@ -66,6 +84,6 @@ async def github_webhook(
             ai_context=ai_context
         )
 
-        return {"status": "success", "message": f"Comment task queued for PR #{pr_number}"}
+        return JSONResponse(content={"status": "success", "message": f"Comment task queued for PR #{pr_number}"})
     else:
-        return {"status": "error", "message": "Failed to parse PR payload"}
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Failed to parse PR payload"})
