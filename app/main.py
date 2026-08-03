@@ -55,6 +55,10 @@ async def github_webhook(
         logger.error("JSON payload is not a dictionary")
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
 
+    if not isinstance(payload, dict):
+        logger.error("JSON payload is not a dictionary")
+        return {"status": "error", "message": "Invalid JSON body format"}
+
     action = payload.get("action")
     if action not in ["opened", "synchronize"]:
         logger.info(f"Ignoring pull_request action: {action}")
