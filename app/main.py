@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, Depends, Header
+from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks
 from dotenv import load_dotenv
 import logging
 from typing import Optional
@@ -20,6 +20,7 @@ github_client = GitHubAppClient()
 @app.post("/webhook")
 async def github_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     x_github_event: Optional[str] = Header(None),
     is_valid: bool = Depends(validate_github_webhook)
 ):
@@ -36,6 +37,10 @@ async def github_webhook(
         logger.error(f"Failed to parse JSON body: {e}")
         return {"status": "error", "message": "Invalid JSON body"}
 
+    if not isinstance(payload, dict):
+        logger.error("JSON payload is not a dictionary")
+        return {"status": "error", "message": "Invalid JSON body format"}
+
     action = payload.get("action")
     if action not in ["opened", "synchronize"]:
         logger.info(f"Ignoring pull_request action: {action}")
@@ -51,15 +56,16 @@ async def github_webhook(
             logger.info(f"No AI Context found for PR #{pr_number}. Ignored.")
             return {"status": "success", "message": "No AI Context found. Ignored."}
 
-        # Post the comment to the PR
-        # This could be pushed to a background task in a real production app to return to GitHub faster
-        github_client.post_pr_comment(
+        # Post the comment to the PR in a background task
+        # This prevents blocking the webhook response while waiting for the GitHub API
+        background_tasks.add_task(
+            github_client.post_pr_comment,
             installation_id=installation_id,
             repo_full_name=repo_full_name,
             pr_number=pr_number,
             ai_context=ai_context
         )
 
-        return {"status": "success", "message": f"Comment posted on PR #{pr_number}"}
+        return {"status": "success", "message": f"Comment task queued for PR #{pr_number}"}
     else:
         return {"status": "error", "message": "Failed to parse PR payload"}

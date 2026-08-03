@@ -34,16 +34,28 @@ class GitHubAppClient:
 
         return Github(auth=auth)
 
+    def _sanitize_markdown_table_cell(self, text: str) -> str:
+        """
+        Sanitizes text to be safely displayed inside a Markdown table cell.
+        Escapes pipe characters which would otherwise break the table structure.
+        """
+        if not text:
+            return ""
+        return str(text).replace("|", "\\|")
+
     def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str]) -> None:
         """
         Posts a comment on a specific Pull Request.
         """
+        safe_type = self._sanitize_markdown_table_cell(ai_context.get('conversation_type', 'Unknown'))
+        safe_instruction = self._sanitize_markdown_table_cell(ai_context.get('instruction', 'Unknown'))
+
         comment_body = (
             "🤖 **Agent-Commit Tracker Report**\n\n"
             "| Field | Value |\n"
             "|---|---|\n"
-            f"| **Type** | {ai_context.get('conversation_type', 'Unknown')} |\n"
-            f"| **Instruction** | {ai_context.get('instruction', 'Unknown')} |\n"
+            f"| **Type** | {safe_type} |\n"
+            f"| **Instruction** | {safe_instruction} |\n"
         )
 
         try:
