@@ -11,8 +11,12 @@ class GitHubAppClient:
         self.app_id = os.environ.get("GITHUB_APP_ID")
         self.private_key_path = os.environ.get("GITHUB_PRIVATE_KEY_PATH", "private-key.pem")
 
+        self.is_configured = True
+        self.app_auth = None
+
         if not self.app_id:
-            logger.warning("GITHUB_APP_ID is not set.")
+            logger.error("GITHUB_APP_ID is not set. GitHub App Client will not function correctly.")
+            self.is_configured = False
 
         self.private_key = os.environ.get("GITHUB_PRIVATE_KEY")
         if not self.private_key:
@@ -20,30 +24,52 @@ class GitHubAppClient:
                 with open(self.private_key_path, "r") as key_file:
                     self.private_key = key_file.read()
             except FileNotFoundError:
-                logger.warning(f"Private key file not found at {self.private_key_path}")
+                logger.error(f"Private key file not found at {self.private_key_path} and GITHUB_PRIVATE_KEY is not set.")
                 self.private_key = ""
+                self.is_configured = False
+
+        if self.is_configured:
+            # Instantiate AppAuth once. PyGithub handles internal caching of JWT and installation tokens.
+            # This drastically reduces overhead compared to recreating the auth object per request.
+            self.app_auth = Auth.AppAuth(self.app_id, self.private_key)
 
     def get_installation_client(self, installation_id: int) -> Github:
         """
         Authenticates as a specific GitHub App installation.
         """
-        auth = Auth.AppAuth(
-            self.app_id,
-            self.private_key
-        ).get_installation_auth(installation_id)
+        if not self.is_configured or not self.app_auth:
+            raise RuntimeError("GitHubAppClient is not properly configured with App ID and Private Key.")
+
+        auth = self.app_auth.get_installation_auth(installation_id)
 
         return Github(auth=auth)
+
+    def _sanitize_markdown_table_cell(self, text: str) -> str:
+        """
+        Sanitizes text to be safely displayed inside a Markdown table cell.
+        Escapes pipe characters which would otherwise break the table structure.
+        """
+        if not text:
+            return ""
+        return str(text).replace("|", "\\|")
 
     def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str]) -> None:
         """
         Posts a comment on a specific Pull Request.
         """
+        if not self.is_configured:
+            logger.error(f"Cannot post comment to PR #{pr_number} because GitHubAppClient is not configured.")
+            return
+
+        safe_type = self._sanitize_markdown_table_cell(ai_context.get('conversation_type', 'Unknown'))
+        safe_instruction = self._sanitize_markdown_table_cell(ai_context.get('instruction', 'Unknown'))
+
         comment_body = (
             "🤖 **Agent-Commit Tracker Report**\n\n"
             "| Field | Value |\n"
             "|---|---|\n"
-            f"| **Type** | {ai_context.get('conversation_type', 'Unknown')} |\n"
-            f"| **Instruction** | {ai_context.get('instruction', 'Unknown')} |\n"
+            f"| **Type** | {safe_type} |\n"
+            f"| **Instruction** | {safe_instruction} |\n"
         )
 
         try:
