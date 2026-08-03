@@ -1,10 +1,17 @@
 from fastapi.testclient import TestClient
 from app.main import app
+import app.security as security
 import hmac
 import hashlib
 import json
+import pytest
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    # Clear the lru_cache before each test so monkeypatching works
+    security.get_webhook_secret.cache_clear()
 
 def test_webhook_missing_signature():
     response = client.post("/webhook", json={"pull_request": {"number": 123}})
@@ -57,3 +64,11 @@ def test_webhook_valid_signature_ignored_action(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {"status": "success", "message": "Action 'closed' ignored"}
+
+def test_security_headers():
+    response = client.post("/webhook", json={})
+    assert response.headers.get("X-Content-Type-Options") == "nosniff"
+    assert response.headers.get("X-Frame-Options") == "DENY"
+    assert "max-age=31536000" in response.headers.get("Strict-Transport-Security", "")
+    assert response.headers.get("Content-Security-Policy") == "default-src 'self'"
+    assert response.headers.get("X-XSS-Protection") == "1; mode=block"
