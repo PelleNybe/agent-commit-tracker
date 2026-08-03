@@ -12,6 +12,7 @@ class GitHubAppClient:
         self.private_key_path = os.environ.get("GITHUB_PRIVATE_KEY_PATH", "private-key.pem")
 
         self.is_configured = True
+        self.app_auth = None
 
         if not self.app_id:
             logger.error("GITHUB_APP_ID is not set. GitHub App Client will not function correctly.")
@@ -27,17 +28,19 @@ class GitHubAppClient:
                 self.private_key = ""
                 self.is_configured = False
 
+        if self.is_configured:
+            # Instantiate AppAuth once. PyGithub handles internal caching of JWT and installation tokens.
+            # This drastically reduces overhead compared to recreating the auth object per request.
+            self.app_auth = Auth.AppAuth(self.app_id, self.private_key)
+
     def get_installation_client(self, installation_id: int) -> Github:
         """
         Authenticates as a specific GitHub App installation.
         """
-        if not self.is_configured:
+        if not self.is_configured or not self.app_auth:
             raise RuntimeError("GitHubAppClient is not properly configured with App ID and Private Key.")
 
-        auth = Auth.AppAuth(
-            self.app_id,
-            self.private_key
-        ).get_installation_auth(installation_id)
+        auth = self.app_auth.get_installation_auth(installation_id)
 
         return Github(auth=auth)
 

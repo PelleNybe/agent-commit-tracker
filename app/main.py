@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 import logging
+import time
 from typing import Optional
 
 from app.security import validate_github_webhook
@@ -15,21 +16,38 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Agent-Commit Tracker", description="A microservice to track AI agent commits.")
+# Disable OpenAPI docs (Swagger, ReDoc) as this is a headless internal microservice.
+# This reduces memory footprint and minimizes attack surface.
+app = FastAPI(
+    title="Agent-Commit Tracker",
+    description="A microservice to track AI agent commits.",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None
+)
+
 github_client = GitHubAppClient()
 
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def add_security_headers_and_timing(request: Request, call_next):
     """
-    Middleware to add security headers to all responses.
+    Middleware to add security headers to all responses and log request timing.
     """
+    start_time = time.perf_counter()
+
     response = await call_next(request)
+
+    process_time = time.perf_counter() - start_time
+    logger.info(f"Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Content-Security-Policy"] = "default-src 'self'"
     response.headers["X-XSS-Protection"] = "1; mode=block"
+
     return response
+
 
 @app.post("/webhook")
 async def github_webhook(
@@ -54,10 +72,6 @@ async def github_webhook(
     if not isinstance(payload, dict):
         logger.error("JSON payload is not a dictionary")
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
-
-    if not isinstance(payload, dict):
-        logger.error("JSON payload is not a dictionary")
-        return {"status": "error", "message": "Invalid JSON body format"}
 
     action = payload.get("action")
     if action not in ["opened", "synchronize"]:
