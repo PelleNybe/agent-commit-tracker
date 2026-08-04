@@ -29,13 +29,23 @@ app = FastAPI(
 github_client = GitHubAppClient()
 
 @app.middleware("http")
-async def add_security_headers_and_timing(request: Request, call_next):
+async def global_exception_and_security_middleware(request: Request, call_next):
     """
-    Middleware to add security headers to all responses and log request timing.
+    Middleware to add security headers to all responses, log request timing,
+    and catch unhandled exceptions to prevent stack traces from leaking to the client.
+    Note: FastAPI's @app.exception_handler(Exception) does not always catch exceptions
+    raised inside endpoint dependencies or during body parsing. A middleware is safer.
     """
     start_time = time.perf_counter()
 
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        logger.error(f"Unhandled exception during request {request.method} {request.url.path}: {exc}", exc_info=True)
+        response = JSONResponse(
+            status_code=500,
+            content={"status": "error", "message": "Internal server error"}
+        )
 
     process_time = time.perf_counter() - start_time
     logger.info(f"Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
@@ -78,7 +88,7 @@ async def github_webhook(
         logger.info(f"Ignoring pull_request action: {action}")
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
-    # Process the payload asynchronously
+    # Process the payload synchronously
     parsed_data = parse_pull_request_payload(payload)
 
     if parsed_data:

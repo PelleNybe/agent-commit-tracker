@@ -72,3 +72,29 @@ def test_security_headers():
     assert "max-age=31536000" in response.headers.get("Strict-Transport-Security", "")
     assert response.headers.get("Content-Security-Policy") == "default-src 'self'"
     assert response.headers.get("X-XSS-Protection") == "1; mode=block"
+
+def test_global_exception_handler(monkeypatch):
+    # Monkeypatch parse_pull_request_payload to raise a random exception
+    from app.main import parse_pull_request_payload
+    def mock_parse(*args, **kwargs):
+        raise ValueError("Simulated unexpected error")
+
+    monkeypatch.setattr("app.main.parse_pull_request_payload", mock_parse)
+
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+
+    payload = {"action": "opened", "pull_request": {"number": 123}}
+    body = json.dumps(payload).encode("utf-8")
+
+    mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
+    signature = f"sha256={mac.hexdigest()}"
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"}
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"status": "error", "message": "Internal server error"}

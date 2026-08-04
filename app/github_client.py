@@ -48,10 +48,16 @@ class GitHubAppClient:
         """
         Sanitizes text to be safely displayed inside a Markdown table cell.
         Escapes pipe characters which would otherwise break the table structure.
+        Replaces newlines with HTML <br> tags to support multiline text within a cell.
         """
         if not text:
             return ""
-        return str(text).replace("|", "\\|")
+
+        # Replace Windows and Unix newlines with HTML line breaks
+        sanitized = str(text).replace("\r\n", "<br>").replace("\n", "<br>")
+
+        # Escape pipe characters
+        return sanitized.replace("|", "\\|")
 
     def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str]) -> None:
         """
