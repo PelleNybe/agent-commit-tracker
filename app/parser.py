@@ -1,6 +1,7 @@
 import logging
 import re
 from typing import Any, Dict, Optional, Tuple
+from pydantic import BaseModel, Field, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,22 @@ PLAIN_TEXT_PATTERN = re.compile(
     r"AI Context:\s*(?:(?:Conversation\s+)?Type\s*[:=]\s*)?(?P<type>[^\r\n]+?)[\r\n]+(?:Instruction|Prompt)\s*[:=]\s*(?P<instruction>.*?)(?:\n\s*\n|$)",
     re.IGNORECASE | re.DOTALL
 )
+
+class PullRequest(BaseModel):
+    number: int
+    body: Optional[str] = ""
+
+class Repository(BaseModel):
+    full_name: str
+
+class Installation(BaseModel):
+    id: int
+
+class WebhookPayload(BaseModel):
+    action: str
+    pull_request: PullRequest
+    repository: Repository
+    installation: Installation
 
 def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
     """
@@ -46,23 +63,25 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
 
     return None
 
-def parse_pull_request_payload(payload: Dict[str, Any]) -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
+def parse_pull_request_payload(payload: Dict[str, Any], delivery_id: str = "unknown") -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
     """
     Parses the JSON payload from a Pull Request webhook.
     Returns a tuple of (pr_number, repo_full_name, installation_id, ai_context)
     if the payload is valid, otherwise returns None.
     """
     try:
-        pr_number = payload["pull_request"]["number"]
-        repo_full_name = payload["repository"]["full_name"]
-        installation_id = payload["installation"]["id"]
-        pr_body = payload["pull_request"].get("body", "")
+        validated_payload = WebhookPayload(**payload)
 
-        logger.info(f"Webhook received for PR #{pr_number} in {repo_full_name}")
+        pr_number = validated_payload.pull_request.number
+        repo_full_name = validated_payload.repository.full_name
+        installation_id = validated_payload.installation.id
+        pr_body = validated_payload.pull_request.body or ""
+
+        logger.info(f"[Delivery: {delivery_id}] Webhook received for PR #{pr_number} in {repo_full_name}")
 
         ai_context = extract_ai_context(pr_body)
 
         return (pr_number, repo_full_name, installation_id, ai_context)
-    except KeyError as e:
-        logger.warning(f"Payload missing required field: {e}")
+    except ValidationError as e:
+        logger.warning(f"[Delivery: {delivery_id}] Payload missing required fields or format is invalid: {e}")
         return None

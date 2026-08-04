@@ -14,7 +14,7 @@ def clear_cache():
     security.get_webhook_secret.cache_clear()
 
 def test_webhook_missing_signature():
-    response = client.post("/webhook", json={"pull_request": {"number": 123}})
+    response = client.post("/webhook", json={"action": "opened", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}})
     assert response.status_code == 400
     assert response.json() == {"detail": "Missing X-Hub-Signature-256 header"}
 
@@ -23,7 +23,7 @@ def test_webhook_invalid_signature(monkeypatch):
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
     response = client.post(
         "/webhook",
-        json={"pull_request": {"number": 123}},
+        json={"action": "opened", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}},
         headers={"X-Hub-Signature-256": "sha256=invalid"}
     )
     assert response.status_code == 403
@@ -33,7 +33,7 @@ def test_webhook_valid_signature_ignored_event(monkeypatch):
     secret = "my_secret"
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
 
-    payload = {"pull_request": {"number": 123}}
+    payload = {"action": "opened", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
     body = json.dumps(payload).encode("utf-8")
 
     mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
@@ -51,7 +51,7 @@ def test_webhook_valid_signature_ignored_action(monkeypatch):
     secret = "my_secret"
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
 
-    payload = {"action": "closed", "pull_request": {"number": 123}}
+    payload = {"action": "closed", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
     body = json.dumps(payload).encode("utf-8")
 
     mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
@@ -84,7 +84,7 @@ def test_global_exception_handler(monkeypatch):
     secret = "my_secret"
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
 
-    payload = {"action": "opened", "pull_request": {"number": 123}}
+    payload = {"action": "opened", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
     body = json.dumps(payload).encode("utf-8")
 
     mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)

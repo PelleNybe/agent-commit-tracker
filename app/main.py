@@ -13,7 +13,7 @@ from app.github_client import GitHubAppClient
 load_dotenv()
 
 # Configure logging
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 # Disable OpenAPI docs (Swagger, ReDoc) as this is a headless internal microservice.
@@ -37,18 +37,19 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     raised inside endpoint dependencies or during body parsing. A middleware is safer.
     """
     start_time = time.perf_counter()
+    delivery_id = request.headers.get("X-GitHub-Delivery", "unknown")
 
     try:
         response = await call_next(request)
     except Exception as exc:
-        logger.error(f"Unhandled exception during request {request.method} {request.url.path}: {exc}", exc_info=True)
+        logger.error(f"[Delivery: {delivery_id}] Unhandled exception during request {request.method} {request.url.path}: {exc}", exc_info=True)
         response = JSONResponse(
             status_code=500,
             content={"status": "error", "message": "Internal server error"}
         )
 
     process_time = time.perf_counter() - start_time
-    logger.info(f"Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
+    logger.info(f"[Delivery: {delivery_id}] Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
 
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -64,38 +65,41 @@ async def github_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
     x_github_event: Optional[str] = Header(None),
+    x_github_delivery: Optional[str] = Header(None),
     is_valid: bool = Depends(validate_github_webhook)
 ):
     """
     Endpoint to receive GitHub webhooks.
     """
+    delivery_id = x_github_delivery or "unknown"
+
     if x_github_event != "pull_request":
-        logger.info(f"Ignoring non-pull_request event: {x_github_event}")
+        logger.info(f"[Delivery: {delivery_id}] Ignoring non-pull_request event: {x_github_event}")
         return JSONResponse(content={"status": "success", "message": "Event ignored"})
 
     try:
         payload = await request.json()
     except Exception as e:
-        logger.error(f"Failed to parse JSON body: {e}")
+        logger.error(f"[Delivery: {delivery_id}] Failed to parse JSON body: {e}")
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body"})
 
     if not isinstance(payload, dict):
-        logger.error("JSON payload is not a dictionary")
+        logger.error(f"[Delivery: {delivery_id}] JSON payload is not a dictionary")
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
 
     action = payload.get("action")
     if action not in ["opened", "synchronize"]:
-        logger.info(f"Ignoring pull_request action: {action}")
+        logger.info(f"[Delivery: {delivery_id}] Ignoring pull_request action: {action}")
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
     # Process the payload synchronously
-    parsed_data = parse_pull_request_payload(payload)
+    parsed_data = parse_pull_request_payload(payload, delivery_id)
 
     if parsed_data:
         pr_number, repo_full_name, installation_id, ai_context = parsed_data
 
         if ai_context is None:
-            logger.info(f"No AI Context found for PR #{pr_number}. Ignored.")
+            logger.info(f"[Delivery: {delivery_id}] No AI Context found for PR #{pr_number}. Ignored.")
             return JSONResponse(content={"status": "success", "message": "No AI Context found. Ignored."})
 
         # Post the comment to the PR in a background task
@@ -105,7 +109,8 @@ async def github_webhook(
             installation_id=installation_id,
             repo_full_name=repo_full_name,
             pr_number=pr_number,
-            ai_context=ai_context
+            ai_context=ai_context,
+            delivery_id=delivery_id
         )
 
         return JSONResponse(content={"status": "success", "message": f"Comment task queued for PR #{pr_number}"})
