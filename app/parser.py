@@ -46,7 +46,7 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
 
     return None
 
-async def parse_pull_request_payload(payload: Dict[str, Any]) -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
+def parse_pull_request_payload(payload: Dict[str, Any]) -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
     """
     Parses the JSON payload from a Pull Request webhook.
     Returns a tuple of (pr_number, repo_full_name, installation_id, ai_context)

@@ -79,7 +79,7 @@ async def github_webhook(
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
     # Process the payload asynchronously
-    parsed_data = await parse_pull_request_payload(payload)
+    parsed_data = parse_pull_request_payload(payload)
 
     if parsed_data:
         pr_number, repo_full_name, installation_id, ai_context = parsed_data

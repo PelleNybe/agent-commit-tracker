@@ -1,10 +1,17 @@
 from fastapi.testclient import TestClient
 from app.main import app
+import app.security as security
 import hmac
 import hashlib
 import json
+import pytest
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    # Clear the lru_cache before each test so monkeypatching works
+    security.get_webhook_secret.cache_clear()
 
 def test_webhook_missing_signature():
     response = client.post("/webhook", json={"pull_request": {"number": 123}})

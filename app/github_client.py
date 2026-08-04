@@ -55,7 +55,8 @@ class GitHubAppClient:
 
     def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str]) -> None:
         """
-        Posts a comment on a specific Pull Request.
+        Posts a comment on a specific Pull Request. If a comment from the tracker already exists,
+        it will update the existing comment to prevent spam.
         """
         if not self.is_configured:
             logger.error(f"Cannot post comment to PR #{pr_number} because GitHubAppClient is not configured.")
@@ -76,9 +77,24 @@ class GitHubAppClient:
             client = self.get_installation_client(installation_id)
             repo = client.get_repo(repo_full_name)
             pr = repo.get_pull(pr_number)
-            pr.create_issue_comment(comment_body)
-            logger.info(f"Successfully posted comment on PR #{pr_number} in {repo_full_name}")
+
+            # Search for an existing comment
+            existing_comment = None
+            for comment in pr.get_issue_comments():
+                if comment.body and "🤖 **Agent-Commit Tracker Report**" in comment.body:
+                    existing_comment = comment
+                    break
+
+            if existing_comment:
+                if existing_comment.body != comment_body:
+                    existing_comment.edit(comment_body)
+                    logger.info(f"Successfully updated existing comment on PR #{pr_number} in {repo_full_name}")
+                else:
+                    logger.info(f"Existing comment on PR #{pr_number} in {repo_full_name} is already up to date. Skipping update.")
+            else:
+                pr.create_issue_comment(comment_body)
+                logger.info(f"Successfully posted new comment on PR #{pr_number} in {repo_full_name}")
         except GithubException as e:
-            logger.error(f"GitHub API Error posting comment to PR #{pr_number} in {repo_full_name}: {e}")
+            logger.error(f"GitHub API Error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
         except Exception as e:
-            logger.error(f"Unexpected error posting comment to PR #{pr_number} in {repo_full_name}: {e}")
+            logger.error(f"Unexpected error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
