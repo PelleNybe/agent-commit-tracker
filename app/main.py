@@ -49,7 +49,9 @@ async def global_exception_and_security_middleware(request: Request, call_next):
         )
 
     process_time = time.perf_counter() - start_time
-    logger.info(f"[Delivery: {delivery_id}] Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
+    # Don't log health check timing to avoid log spam
+    if request.url.path != "/health":
+        logger.info(f"[Delivery: {delivery_id}] Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
 
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -58,6 +60,14 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     response.headers["X-XSS-Protection"] = "1; mode=block"
 
     return response
+
+
+@app.get("/health")
+async def health_check():
+    """
+    Health check endpoint for container orchestrators (e.g., Google Cloud Run, Kubernetes).
+    """
+    return {"status": "ok"}
 
 
 @app.post("/webhook")

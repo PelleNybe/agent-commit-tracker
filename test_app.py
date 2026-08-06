@@ -98,3 +98,8 @@ def test_global_exception_handler(monkeypatch):
 
     assert response.status_code == 500
     assert response.json() == {"status": "error", "message": "Internal server error"}
+
+def test_health_check():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}

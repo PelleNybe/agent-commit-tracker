@@ -46,7 +46,9 @@ class GitHubAppClient:
 
         auth = self.app_auth.get_installation_auth(installation_id)
 
-        return Github(auth=auth)
+        # Set a hard 15-second timeout on GitHub API requests to prevent thread starvation
+        # if the external GitHub API hangs.
+        return Github(auth=auth, timeout=15)
 
     def _sanitize_markdown_table_cell(self, text: str) -> str:
         """

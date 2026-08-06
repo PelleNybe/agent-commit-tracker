@@ -17,17 +17,21 @@ PLAIN_TEXT_PATTERN = re.compile(
 )
 
 class PullRequest(BaseModel):
-    number: int
-    body: Optional[str] = ""
+    # Enforce positive PR numbers and max length on body to prevent memory exhaustion DoS
+    number: int = Field(..., gt=0)
+    body: Optional[str] = Field(default="", max_length=1_000_000)
 
 class Repository(BaseModel):
-    full_name: str
+    # Enforce reasonable length on repository name
+    full_name: str = Field(..., max_length=200)
 
 class Installation(BaseModel):
-    id: int
+    # Enforce positive installation ID
+    id: int = Field(..., gt=0)
 
 class WebhookPayload(BaseModel):
-    action: str
+    # Action names are short (e.g. "opened", "synchronize")
+    action: str = Field(..., max_length=50)
     pull_request: PullRequest
     repository: Repository
     installation: Installation
