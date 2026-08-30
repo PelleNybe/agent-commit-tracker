@@ -72,6 +72,10 @@ def test_security_headers():
     assert "max-age=31536000" in response.headers.get("Strict-Transport-Security", "")
     assert response.headers.get("Content-Security-Policy") == "default-src 'self'"
     assert response.headers.get("X-XSS-Protection") == "1; mode=block"
+    assert response.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert response.headers.get("Permissions-Policy") == "geolocation=(), microphone=(), camera=()"
+    assert response.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert response.headers.get("Permissions-Policy") == "geolocation=(), microphone=(), camera=()"
 
 def test_global_exception_handler(monkeypatch):
     # Monkeypatch parse_pull_request_payload to raise a random exception
@@ -103,3 +107,56 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+def test_payload_too_large():
+    # Make a dummy payload that exceeds 2MB when encoded to JSON
+    large_string = "a" * (2 * 1024 * 1024 + 100)
+    payload = {"large_field": large_string}
+    body = json.dumps(payload).encode("utf-8")
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"Content-Length": str(len(body))}
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {"status": "error", "message": "Payload too large"}
+
+def test_webhook_valid_signature_action_case_insensitive(monkeypatch):
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+
+    payload = {"action": "  OPENED  ", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
+    body = json.dumps(payload).encode("utf-8")
+
+    mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
+    signature = f"sha256={mac.hexdigest()}"
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"}
+    )
+    # The parsing fails because we aren't sending body in the PR object but we expect 200 indicating it got past the action check
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "No AI Context found. Ignored."}
+
+def test_webhook_valid_signature_action_edited(monkeypatch):
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+
+    payload = {"action": "edited", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
+    body = json.dumps(payload).encode("utf-8")
+
+    mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
+    signature = f"sha256={mac.hexdigest()}"
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"}
+    )
+    # The parsing fails because we aren't sending body in the PR object but we expect 200 indicating it got past the action check
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "No AI Context found. Ignored."}
