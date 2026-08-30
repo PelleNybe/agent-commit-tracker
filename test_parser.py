@@ -63,3 +63,24 @@ def test_extract_ai_context_advanced_regex():
     assert context is not None
     assert context["conversation_type"] == "Bug Fix"
     assert context["instruction"] == "Fix the login issue"
+
+def test_extract_ai_context_markdown_artifacts():
+    text = "<!-- AI Context: Type=**Bug Fix** | Prompt=__Fix__ the _login_ *issue* -->"
+    result = extract_ai_context(text)
+    assert result == {
+        "conversation_type": "Bug Fix",
+        "instruction": "Fix the login issue"
+    }
+
+def test_clean_markdown_artifacts():
+    from app.parser import _clean_markdown_artifacts
+    assert _clean_markdown_artifacts("**bold**") == "bold"
+    assert _clean_markdown_artifacts("__bold__") == "bold"
+    assert _clean_markdown_artifacts("*italic*") == "italic"
+    assert _clean_markdown_artifacts("_italic_") == "italic"
+    assert _clean_markdown_artifacts("**bold** and _italic_") == "bold and italic"
+    assert _clean_markdown_artifacts(None) == ""
+    assert _clean_markdown_artifacts("") == ""
+
+def test_extract_ai_context_too_short():
+    assert extract_ai_context("1234567890123456789") is None
