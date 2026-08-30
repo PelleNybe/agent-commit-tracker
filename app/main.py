@@ -53,19 +53,6 @@ async def global_exception_and_security_middleware(request: Request, call_next):
         except ValueError:
             pass
 
-    # Enforce maximum payload size (e.g., 2MB)
-    content_length = request.headers.get("Content-Length")
-    if content_length:
-        try:
-            if int(content_length) > 2 * 1024 * 1024:
-                logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
-                return JSONResponse(
-                    status_code=413,
-                    content={"status": "error", "message": "Payload too large"}
-                )
-        except ValueError:
-            pass
-
     try:
         response = await call_next(request)
     except Exception as exc:
@@ -84,6 +71,8 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Content-Security-Policy"] = "default-src 'self'"
     response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
 
     return response
 
@@ -124,7 +113,7 @@ async def github_webhook(
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
 
     action = payload.get("action", "").lower().strip()
-    if action not in ["opened", "synchronize"]:
+    if action not in ["opened", "synchronize", "edited"]:
         logger.info(f"[Delivery: {delivery_id}] Ignoring pull_request action: {action}")
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
