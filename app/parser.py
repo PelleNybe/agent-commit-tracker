@@ -54,7 +54,7 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
     Extract AI context from PR body or commits.
     Looks for a hidden markdown comment or plain text block indicating AI context.
     """
-    if not pr_body_or_commits:
+    if not pr_body_or_commits or len(pr_body_or_commits) < 20:
         return None
 
     # 1. Try to find the hidden markdown comment format:

@@ -28,6 +28,8 @@ app = FastAPI(
 
 github_client = GitHubAppClient()
 
+import uuid
+
 @app.middleware("http")
 async def global_exception_and_security_middleware(request: Request, call_next):
     """
@@ -35,7 +37,21 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     catch unhandled exceptions, and enforce payload size limits to prevent DoS.
     """
     start_time = time.perf_counter()
-    delivery_id = request.headers.get("X-GitHub-Delivery", "unknown")
+    delivery_id = request.headers.get("X-GitHub-Delivery")
+    if not delivery_id:
+        delivery_id = f"generated-{uuid.uuid4()}"
+    # Enforce maximum payload size (e.g., 2MB)
+    content_length = request.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > 2 * 1024 * 1024:
+                logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
+                return JSONResponse(
+                    status_code=413,
+                    content={"status": "error", "message": "Payload too large"}
+                )
+        except ValueError:
+            pass
 
     # Enforce maximum payload size (e.g., 2MB)
     content_length = request.headers.get("Content-Length")
@@ -91,7 +107,7 @@ async def github_webhook(
     """
     Endpoint to receive GitHub webhooks.
     """
-    delivery_id = x_github_delivery or "unknown"
+    delivery_id = x_github_delivery or f"generated-{uuid.uuid4()}"
 
     if x_github_event != "pull_request":
         logger.info(f"[Delivery: {delivery_id}] Ignoring non-pull_request event: {x_github_event}")

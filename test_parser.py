@@ -81,3 +81,6 @@ def test_clean_markdown_artifacts():
     assert _clean_markdown_artifacts("**bold** and _italic_") == "bold and italic"
     assert _clean_markdown_artifacts(None) == ""
     assert _clean_markdown_artifacts("") == ""
+
+def test_extract_ai_context_too_short():
+    assert extract_ai_context("1234567890123456789") is None
