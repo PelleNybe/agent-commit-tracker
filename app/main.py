@@ -32,12 +32,23 @@ github_client = GitHubAppClient()
 async def global_exception_and_security_middleware(request: Request, call_next):
     """
     Middleware to add security headers to all responses, log request timing,
-    and catch unhandled exceptions to prevent stack traces from leaking to the client.
-    Note: FastAPI's @app.exception_handler(Exception) does not always catch exceptions
-    raised inside endpoint dependencies or during body parsing. A middleware is safer.
+    catch unhandled exceptions, and enforce payload size limits to prevent DoS.
     """
     start_time = time.perf_counter()
     delivery_id = request.headers.get("X-GitHub-Delivery", "unknown")
+
+    # Enforce maximum payload size (e.g., 2MB)
+    content_length = request.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > 2 * 1024 * 1024:
+                logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
+                return JSONResponse(
+                    status_code=413,
+                    content={"status": "error", "message": "Payload too large"}
+                )
+        except ValueError:
+            pass
 
     try:
         response = await call_next(request)
@@ -49,7 +60,6 @@ async def global_exception_and_security_middleware(request: Request, call_next):
         )
 
     process_time = time.perf_counter() - start_time
-    # Don't log health check timing to avoid log spam
     if request.url.path != "/health":
         logger.info(f"[Delivery: {delivery_id}] Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
 
@@ -97,7 +107,7 @@ async def github_webhook(
         logger.error(f"[Delivery: {delivery_id}] JSON payload is not a dictionary")
         return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
 
-    action = payload.get("action")
+    action = payload.get("action", "").lower().strip()
     if action not in ["opened", "synchronize"]:
         logger.info(f"[Delivery: {delivery_id}] Ignoring pull_request action: {action}")
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
