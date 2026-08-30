@@ -118,3 +118,22 @@ def test_payload_too_large():
 
     assert response.status_code == 413
     assert response.json() == {"status": "error", "message": "Payload too large"}
+
+def test_webhook_valid_signature_action_case_insensitive(monkeypatch):
+    secret = "my_secret"
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", secret)
+
+    payload = {"action": "  OPENED  ", "pull_request": {"number": 123}, "repository": {"full_name": "test/repo"}, "installation": {"id": 1}}
+    body = json.dumps(payload).encode("utf-8")
+
+    mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
+    signature = f"sha256={mac.hexdigest()}"
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": signature, "X-GitHub-Event": "pull_request"}
+    )
+    # The parsing fails because we aren't sending body in the PR object but we expect 200 indicating it got past the action check
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "No AI Context found. Ignored."}

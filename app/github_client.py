@@ -108,12 +108,12 @@ class GitHubAppClient:
                 if existing_comment:
                     if existing_comment.body != comment_body:
                         existing_comment.edit(comment_body)
-                        logger.info(f"[Delivery: {delivery_id}] Successfully updated existing comment on PR #{pr_number} in {repo_full_name}")
+                        logger.info(f"[Delivery: {delivery_id}] Successfully updated existing comment (ID: {existing_comment.id}) on PR #{pr_number} in {repo_full_name}")
                     else:
-                        logger.info(f"[Delivery: {delivery_id}] Existing comment on PR #{pr_number} in {repo_full_name} is already up to date. Skipping update.")
+                        logger.info(f"[Delivery: {delivery_id}] Existing comment (ID: {existing_comment.id}) on PR #{pr_number} in {repo_full_name} is already up to date. Skipping update.")
                 else:
-                    pr.create_issue_comment(comment_body)
-                    logger.info(f"[Delivery: {delivery_id}] Successfully posted new comment on PR #{pr_number} in {repo_full_name}")
+                    new_comment = pr.create_issue_comment(comment_body)
+                    logger.info(f"[Delivery: {delivery_id}] Successfully posted new comment (ID: {new_comment.id}) on PR #{pr_number} in {repo_full_name}")
 
                 # Success, exit the retry loop
                 break
