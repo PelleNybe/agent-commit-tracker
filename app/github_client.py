@@ -69,6 +69,7 @@ class GitHubAppClient:
         """
         Posts a comment on a specific Pull Request. If a comment from the tracker already exists,
         it will update the existing comment to prevent spam.
+        Implements exponential backoff for GitHub API requests.
         """
         if not self.is_configured:
             logger.error(f"[Delivery: {delivery_id}] Cannot post comment to PR #{pr_number} because GitHubAppClient is not configured.")
@@ -79,36 +80,62 @@ class GitHubAppClient:
 
         comment_body = (
             "🤖 **Agent-Commit Tracker Report**\n\n"
-            "| Field | Value |\n"
+            "> **AI-Generated Context Detected**\n\n"
+            "| 📝 Field | 💡 Value |\n"
             "|---|---|\n"
             f"| **Type** | {safe_type} |\n"
-            f"| **Instruction** | {safe_instruction} |\n"
+            f"| **Instruction** | {safe_instruction} |\n\n"
+            "---\n"
+            "*Powered by [Agent-Commit Tracker](https://github.com/PelleNybe/Agent-Commit-Tracker)*"
         )
 
-        try:
-            client = self.get_installation_client(installation_id)
-            repo = client.get_repo(repo_full_name)
-            pr = repo.get_pull(pr_number)
+        max_retries = 3
+        base_delay = 2
 
-            # Search for an existing comment
-            existing_comment = None
-            for comment in pr.get_issue_comments():
-                if comment.body and "🤖 **Agent-Commit Tracker Report**" in comment.body:
-                    existing_comment = comment
-                    break
+        for attempt in range(max_retries + 1):
+            try:
+                client = self.get_installation_client(installation_id)
+                repo = client.get_repo(repo_full_name)
+                pr = repo.get_pull(pr_number)
 
-            if existing_comment:
-                if existing_comment.body != comment_body:
-                    existing_comment.edit(comment_body)
-                    logger.info(f"[Delivery: {delivery_id}] Successfully updated existing comment on PR #{pr_number} in {repo_full_name}")
+                # Search for an existing comment
+                existing_comment = None
+                for comment in pr.get_issue_comments():
+                    if comment.body and "🤖 **Agent-Commit Tracker Report**" in comment.body:
+                        existing_comment = comment
+                        break
+
+                if existing_comment:
+                    if existing_comment.body != comment_body:
+                        existing_comment.edit(comment_body)
+                        logger.info(f"[Delivery: {delivery_id}] Successfully updated existing comment on PR #{pr_number} in {repo_full_name}")
+                    else:
+                        logger.info(f"[Delivery: {delivery_id}] Existing comment on PR #{pr_number} in {repo_full_name} is already up to date. Skipping update.")
                 else:
-                    logger.info(f"[Delivery: {delivery_id}] Existing comment on PR #{pr_number} in {repo_full_name} is already up to date. Skipping update.")
-            else:
-                pr.create_issue_comment(comment_body)
-                logger.info(f"[Delivery: {delivery_id}] Successfully posted new comment on PR #{pr_number} in {repo_full_name}")
-        except RateLimitExceededException as e:
-            logger.error(f"[Delivery: {delivery_id}] GitHub API Rate Limit Exceeded posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
-        except GithubException as e:
-            logger.error(f"[Delivery: {delivery_id}] GitHub API Error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
-        except Exception as e:
-            logger.error(f"[Delivery: {delivery_id}] Unexpected error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
+                    pr.create_issue_comment(comment_body)
+                    logger.info(f"[Delivery: {delivery_id}] Successfully posted new comment on PR #{pr_number} in {repo_full_name}")
+
+                # Success, exit the retry loop
+                break
+
+            except RateLimitExceededException as e:
+                if attempt < max_retries:
+                    delay = base_delay ** attempt
+                    logger.warning(f"[Delivery: {delivery_id}] GitHub API Rate Limit Exceeded posting/updating comment on PR #{pr_number} in {repo_full_name}. Retrying in {delay} seconds... (Attempt {attempt + 1}/{max_retries})")
+                    import time
+                    time.sleep(delay)
+                else:
+                    logger.error(f"[Delivery: {delivery_id}] GitHub API Rate Limit Exceeded posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
+            except GithubException as e:
+                # Handle other GitHub API exceptions (e.g., 500s or 502s) with retries
+                if attempt < max_retries and getattr(e, 'status', 0) >= 500:
+                    delay = base_delay ** attempt
+                    logger.warning(f"[Delivery: {delivery_id}] GitHub API Server Error ({getattr(e, 'status', 'unknown')}) posting/updating comment on PR #{pr_number} in {repo_full_name}. Retrying in {delay} seconds... (Attempt {attempt + 1}/{max_retries})")
+                    import time
+                    time.sleep(delay)
+                else:
+                    logger.error(f"[Delivery: {delivery_id}] GitHub API Error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
+                    break # Don't retry client errors (4xx)
+            except Exception as e:
+                logger.error(f"[Delivery: {delivery_id}] Unexpected error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
+                break
