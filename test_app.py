@@ -103,3 +103,18 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+def test_payload_too_large():
+    # Make a dummy payload that exceeds 2MB when encoded to JSON
+    large_string = "a" * (2 * 1024 * 1024 + 100)
+    payload = {"large_field": large_string}
+    body = json.dumps(payload).encode("utf-8")
+
+    response = client.post(
+        "/webhook",
+        content=body,
+        headers={"Content-Length": str(len(body))}
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {"status": "error", "message": "Payload too large"}
