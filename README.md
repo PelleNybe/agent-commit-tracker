@@ -17,7 +17,7 @@ Agent-Commit Tracker is a custom, webhook-driven GitHub App that brings transpar
 You do not need to host this code or configure any API keys to use the Agent-Commit Tracker in your repositories. The app runs as a fully managed, serverless microservice.
 
 ### 1. Installation
-1. Visit the official GitHub App page (replace with actual URL or placeholder).
+1. Visit the official GitHub App page.
 2. Click **Install**.
 3. Choose whether to grant access to all repositories or specific ones.
 
