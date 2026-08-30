@@ -53,6 +53,19 @@ async def global_exception_and_security_middleware(request: Request, call_next):
         except ValueError:
             pass
 
+    # Enforce maximum payload size (e.g., 2MB)
+    content_length = request.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > 2 * 1024 * 1024:
+                logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
+                return JSONResponse(
+                    status_code=413,
+                    content={"status": "error", "message": "Payload too large"}
+                )
+        except ValueError:
+            pass
+
     try:
         response = await call_next(request)
     except Exception as exc:
