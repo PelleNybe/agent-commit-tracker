@@ -40,9 +40,15 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     delivery_id = request.headers.get("X-GitHub-Delivery")
     if not delivery_id:
         delivery_id = f"generated-{uuid.uuid4()}"
-    # Enforce maximum payload size (e.g., 2MB)
-    content_length = request.headers.get("Content-Length")
-    if content_length:
+    # Enforce maximum payload size (e.g., 2MB) and require Content-Length
+    if request.method in ["POST", "PUT", "PATCH"]:
+        content_length = request.headers.get("Content-Length")
+        if not content_length:
+            logger.warning(f"[Delivery: {delivery_id}] Missing Content-Length header")
+            return JSONResponse(
+                status_code=411,
+                content={"status": "error", "message": "Length Required"}
+            )
         try:
             if int(content_length) > 2 * 1024 * 1024:
                 logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
@@ -51,7 +57,10 @@ async def global_exception_and_security_middleware(request: Request, call_next):
                     content={"status": "error", "message": "Payload too large"}
                 )
         except ValueError:
-            pass
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "message": "Invalid Content-Length"}
+            )
 
     try:
         response = await call_next(request)
@@ -73,6 +82,7 @@ async def global_exception_and_security_middleware(request: Request, call_next):
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["Cache-Control"] = "no-store"
 
     return response
 

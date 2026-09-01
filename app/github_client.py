@@ -1,9 +1,12 @@
 import os
+import time
 import logging
 from typing import Dict
 from github import Github, Auth
 from github.GithubException import GithubException, RateLimitExceededException
 from functools import lru_cache
+
+TRACKER_HEADER = "🤖 **Agent-Commit Tracker Report**"
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +82,7 @@ class GitHubAppClient:
         safe_instruction = self._sanitize_markdown_table_cell(ai_context.get('instruction', 'Unknown'))
 
         comment_body = (
-            "🤖 **Agent-Commit Tracker Report**\n\n"
+            f"{TRACKER_HEADER}\n\n"
             "> **AI-Generated Context Detected**\n\n"
             "| 📝 Field | 💡 Value |\n"
             "|---|---|\n"
@@ -101,7 +104,7 @@ class GitHubAppClient:
                 # Search for an existing comment
                 existing_comment = None
                 for comment in pr.get_issue_comments():
-                    if comment.body and "🤖 **Agent-Commit Tracker Report**" in comment.body:
+                    if comment.body and TRACKER_HEADER in comment.body:
                         existing_comment = comment
                         break
 
@@ -122,7 +125,6 @@ class GitHubAppClient:
                 if attempt < max_retries:
                     delay = base_delay ** attempt
                     logger.warning(f"[Delivery: {delivery_id}] GitHub API Rate Limit Exceeded posting/updating comment on PR #{pr_number} in {repo_full_name}. Retrying in {delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                    import time
                     time.sleep(delay)
                 else:
                     logger.error(f"[Delivery: {delivery_id}] GitHub API Rate Limit Exceeded posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")
@@ -131,7 +133,6 @@ class GitHubAppClient:
                 if attempt < max_retries and getattr(e, 'status', 0) >= 500:
                     delay = base_delay ** attempt
                     logger.warning(f"[Delivery: {delivery_id}] GitHub API Server Error ({getattr(e, 'status', 'unknown')}) posting/updating comment on PR #{pr_number} in {repo_full_name}. Retrying in {delay} seconds... (Attempt {attempt + 1}/{max_retries})")
-                    import time
                     time.sleep(delay)
                 else:
                     logger.error(f"[Delivery: {delivery_id}] GitHub API Error posting/updating comment on PR #{pr_number} in {repo_full_name}: {e}")

@@ -16,6 +16,12 @@ PLAIN_TEXT_PATTERN = re.compile(
     re.IGNORECASE | re.DOTALL
 )
 
+# Precompile markdown cleaning regexes to avoid compiling them on every function call
+BOLD_STAR_PATTERN = re.compile(r'\*\*(.*?)\*\*')
+BOLD_UNDERSCORE_PATTERN = re.compile(r'__(.*?)__')
+ITALIC_STAR_PATTERN = re.compile(r'\*(.*?)\*')
+ITALIC_UNDERSCORE_PATTERN = re.compile(r'_(.*?)_')
+
 class PullRequest(BaseModel):
     # Enforce positive PR numbers and max length on body to prevent memory exhaustion DoS
     number: int = Field(..., gt=0)
@@ -40,13 +46,12 @@ def _clean_markdown_artifacts(text: str) -> str:
     """Removes bold/italic markdown artifacts like **, __, *, _ from extracted strings."""
     if not text:
         return ""
-    import re
     # Strip ** and __
-    text = re.sub(r'\*\*(.*?)\*\*', r'\1', text)
-    text = re.sub(r'__(.*?)__', r'\1', text)
+    text = BOLD_STAR_PATTERN.sub(r'\1', text)
+    text = BOLD_UNDERSCORE_PATTERN.sub(r'\1', text)
     # Strip * and _
-    text = re.sub(r'\*(.*?)\*', r'\1', text)
-    text = re.sub(r'_(.*?)_', r'\1', text)
+    text = ITALIC_STAR_PATTERN.sub(r'\1', text)
+    text = ITALIC_UNDERSCORE_PATTERN.sub(r'\1', text)
     return text.strip()
 
 def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
@@ -74,6 +79,7 @@ def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
         }
 
     return None
+
 def parse_pull_request_payload(payload: Dict[str, Any], delivery_id: str = "unknown") -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
     """
     Parses the JSON payload from a Pull Request webhook.
