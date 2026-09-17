@@ -30,6 +30,10 @@ Once installed, the tracker automatically listens to your Pull Requests. To trig
 
 The app will instantly intercept the webhook, parse the hidden block, and post the formatted Markdown summary table directly into your PR thread.
 
+### 📸 Preview
+
+[INSERT LATEST GUI SCREENSHOT HERE]
+
 ## 🚀 Key Features
 
 *   **Serverless Architecture**: Deployed on Google Cloud Run for zero-maintenance, scale-to-zero, and high availability.
@@ -59,4 +63,8 @@ The repository is configured for automated CI/CD. Container builds and deploymen
 
 ## 👤 Author & Credits
 
-Created by Pelle Nyberg and [Corax CoLAB](https://coraxcolab.com).
+Developed by **Pelle Nyberg**
+GitHub: [PelleNybe](https://github.com/PelleNybe) | Portfolio: [pellenybe.github.io](https://pellenybe.github.io)
+
+Company: **Corax CoLAB**
+Website: [coraxcolab.com](https://coraxcolab.com)
