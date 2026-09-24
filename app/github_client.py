@@ -1,3 +1,5 @@
+from app.llm_auditor import LlmAuditor
+from app.classifier import PrClassifier
 import os
 import time
 import logging
@@ -68,7 +70,7 @@ class GitHubAppClient:
         # Escape pipe characters
         return sanitized.replace("|", "\\|")
 
-    def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_context: Dict[str, str], delivery_id: str = "unknown") -> None:
+    def post_pr_comment(self, installation_id: int, repo_full_name: str, pr_number: int, ai_contexts: list[Dict[str, str]], delivery_id: str = "unknown") -> None:
         """
         Posts a comment on a specific Pull Request. If a comment from the tracker already exists,
         it will update the existing comment to prevent spam.
@@ -78,19 +80,27 @@ class GitHubAppClient:
             logger.error(f"[Delivery: {delivery_id}] Cannot post comment to PR #{pr_number} because GitHubAppClient is not configured.")
             return
 
-        safe_type = self._sanitize_markdown_table_cell(ai_context.get('conversation_type', 'Unknown'))
-        safe_instruction = self._sanitize_markdown_table_cell(ai_context.get('instruction', 'Unknown'))
+        # If it was passed as a dict (backwards compatibility), wrap it in a list
+        if isinstance(ai_contexts, dict):
+            ai_contexts = [ai_contexts]
 
-        comment_body = (
-            f"{TRACKER_HEADER}\n\n"
-            "> **AI-Generated Context Detected**\n\n"
-            "| 📝 Field | 💡 Value |\n"
-            "|---|---|\n"
-            f"| **Type** | {safe_type} |\n"
-            f"| **Instruction** | {safe_instruction} |\n\n"
-            "---\n"
-            "*Powered by [Agent-Commit Tracker](https://github.com/PelleNybe/Agent-Commit-Tracker)*"
-        )
+        if not ai_contexts:
+            return
+
+        # Feature 3: Multi-Agent Conversation Stitching (Timeline Tracking)
+        table_rows = ""
+        for i, ctx in enumerate(ai_contexts):
+            safe_type = self._sanitize_markdown_table_cell(ctx.get('conversation_type', 'Unknown'))
+            safe_instruction = self._sanitize_markdown_table_cell(ctx.get('instruction', 'Unknown'))
+            step_num = i + 1
+            table_rows += f"| {step_num} | **{safe_type}** | {safe_instruction} |\n"
+
+        # Use the latest context for classification and diff verification (or we could use all)
+        latest_context = ai_contexts[-1]
+        safe_type = self._sanitize_markdown_table_cell(latest_context.get('conversation_type', 'Unknown'))
+        safe_instruction = self._sanitize_markdown_table_cell(latest_context.get('instruction', 'Unknown'))
+
+
 
         max_retries = 3
         base_delay = 2
@@ -100,6 +110,42 @@ class GitHubAppClient:
                 client = self.get_installation_client(installation_id)
                 repo = client.get_repo(repo_full_name)
                 pr = repo.get_pull(pr_number)
+
+                # Feature 1 & 4: AI Context Verification, Diff Analysis, and Risk Assessment
+                diff_text = ""
+                high_risk_files = []
+                sensitive_patterns = ['requirements.txt', 'package.json', 'security.py', '.github/', 'Dockerfile', 'pom.xml']
+                try:
+                    for file in pr.get_files():
+                        if file.patch:
+                            diff_text += file.patch + "\n"
+                        for pattern in sensitive_patterns:
+                            if pattern in file.filename:
+                                high_risk_files.append(file.filename)
+                                break
+                except Exception as e:
+                    logger.warning(f"[Delivery: {delivery_id}] Could not fetch diff/files for PR #{pr_number}: {e}")
+
+                risk_badge = ""
+                if high_risk_files:
+                    risk_badge = f"\n> ⚠️ **High Risk:** Modified critical configuration files: `{'`, `'.join(high_risk_files[:3])}`{'...' if len(high_risk_files) > 3 else ''}\n"
+
+
+                verification_result = LlmAuditor.analyze_diff(latest_context.get('instruction', ''), diff_text)
+
+                comment_body = (
+                    f"{TRACKER_HEADER}\n\n"
+                    "> **AI-Generated Context Detected (Timeline)**\n"
+                    f"{risk_badge}\n"
+                    "| ⏱️ Step | 📝 Type | 💡 Instruction |\n"
+                    "|---|---|---|\n"
+                    f"{table_rows}\n"
+                    "> **Verification & Audit (Latest Step)**\n"
+                    f"- **Score:** {verification_result.get('score', 'N/A')}/100\n"
+                    f"- **Summary:** {self._sanitize_markdown_table_cell(verification_result.get('summary', ''))}\n\n"
+                    "---\n"
+                    "*Powered by [Agent-Commit Tracker](https://github.com/PelleNybe/Agent-Commit-Tracker)*"
+                )
 
                 # Search for an existing comment
                 existing_comment = None
@@ -117,6 +163,15 @@ class GitHubAppClient:
                 else:
                     new_comment = pr.create_issue_comment(comment_body)
                     logger.info(f"[Delivery: {delivery_id}] Successfully posted new comment (ID: {new_comment.id}) on PR #{pr_number} in {repo_full_name}")
+
+                # Feature 2: Context-Aware PR Labels
+                try:
+                    labels_to_apply = PrClassifier.classify(latest_context)
+                    if labels_to_apply:
+                        pr.add_to_labels(*labels_to_apply)
+                        logger.info(f"[Delivery: {delivery_id}] Applied labels {labels_to_apply} to PR #{pr_number}")
+                except Exception as e:
+                    logger.warning(f"[Delivery: {delivery_id}] Could not apply labels to PR #{pr_number}: {e}")
 
                 # Success, exit the retry loop
                 break

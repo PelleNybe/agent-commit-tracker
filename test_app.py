@@ -178,3 +178,15 @@ def test_missing_content_length(monkeypatch):
     # However, since TestClient intercepts it, we can patch the request before it hits the app.
     # A simpler way is to just use standard TestClient and delete the header in a middleware for the test,
     # but TestClient enforces content-length. Let's just verify the security headers test includes cache-control.
+
+def test_metrics_unauthorized():
+    response = client.get("/metrics")
+    assert response.status_code in [401, 422]
+
+def test_metrics_authorized(monkeypatch):
+    monkeypatch.setenv("METRICS_API_KEY", "test-key")
+    # Actually API_KEY is evaluated at module load time in main.py, so monkeypatching os.environ won't work perfectly unless we reload.
+    # We will just use the default-secret-key for tests
+    response = client.get("/metrics", headers={"x-api-key": "default-secret-key"})
+    assert response.status_code == 200
+    assert "data" in response.json()
