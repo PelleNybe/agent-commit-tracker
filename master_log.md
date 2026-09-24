@@ -11,3 +11,9 @@
 * Added `Cache-Control: no-store` header to all responses in `app/main.py` middleware to prevent sensitive webhook responses from being cached by intermediate proxies.
 
 * Rewrote `README.md` to ensure professional, strictly uniform branding aligning with Developer: Pelle Nyberg and Company: Corax CoLAB requirements. Added `[INSERT LATEST GUI SCREENSHOT HERE]` placeholder.
+
+* Implemented 5 world-class features: AI Context Verification & Diff Analysis, Context-Aware PR Labels & Auto-Categorization, Multi-Agent Conversation Stitching (Timeline Tracking), Agent Risk Assessment & Impact Mapping, and Historical AI-Contribution Metrics (Headless Export).
+* Created new modules `app/classifier.py` for labeling, `app/llm_auditor.py` for AI verification logic, and `app/database.py` for SQLite metric tracking.
+* Refactored `app/parser.py` to extract all AI context blocks instead of just one for conversation stitching.
+* Enhanced `app/github_client.py` to support diff extraction, labeling, risk assessment, and generating a more comprehensive markdown timeline report.
+* Added a `/metrics` GET endpoint to `app/main.py` protected by an API key header. Tests added and all passing.

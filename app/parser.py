@@ -54,33 +54,42 @@ def _clean_markdown_artifacts(text: str) -> str:
     text = ITALIC_UNDERSCORE_PATTERN.sub(r'\1', text)
     return text.strip()
 
-def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
+def extract_all_ai_contexts(pr_body_or_commits: str) -> list[Dict[str, str]]:
     """
-    Extract AI context from PR body or commits.
-    Looks for a hidden markdown comment or plain text block indicating AI context.
+    Extract all AI contexts from PR body or commits for Conversation Stitching.
+    Looks for hidden markdown comments or plain text blocks indicating AI context.
     """
+    contexts = []
     if not pr_body_or_commits or len(pr_body_or_commits) < 20:
-        return None
+        return contexts
 
     # 1. Try to find the hidden markdown comment format:
-    hidden_match = HIDDEN_MARKDOWN_PATTERN.search(pr_body_or_commits)
-    if hidden_match:
-        return {
+    for hidden_match in HIDDEN_MARKDOWN_PATTERN.finditer(pr_body_or_commits):
+        contexts.append({
             "conversation_type": _clean_markdown_artifacts(hidden_match.group("type")),
             "instruction": _clean_markdown_artifacts(hidden_match.group("instruction"))
-        }
+        })
 
-    # 2. Try to find the plain text format:
-    plain_match = PLAIN_TEXT_PATTERN.search(pr_body_or_commits)
-    if plain_match:
-        return {
-            "conversation_type": _clean_markdown_artifacts(plain_match.group("type")),
-            "instruction": _clean_markdown_artifacts(plain_match.group("instruction"))
-        }
+    # 2. Try to find the plain text format (if not found in markdown):
+    if not contexts:
+        for plain_match in PLAIN_TEXT_PATTERN.finditer(pr_body_or_commits):
+            contexts.append({
+                "conversation_type": _clean_markdown_artifacts(plain_match.group("type")),
+                "instruction": _clean_markdown_artifacts(plain_match.group("instruction"))
+            })
 
-    return None
+    return contexts
 
-def parse_pull_request_payload(payload: Dict[str, Any], delivery_id: str = "unknown") -> Optional[Tuple[int, str, int, Optional[Dict[str, str]]]]:
+def extract_ai_context(pr_body_or_commits: str) -> Optional[Dict[str, str]]:
+    """
+    Extract the FIRST AI context from PR body or commits.
+    Kept for backwards compatibility if needed, but we should use extract_all_ai_contexts.
+    """
+    contexts = extract_all_ai_contexts(pr_body_or_commits)
+    return contexts[0] if contexts else None
+
+
+def parse_pull_request_payload(payload: Dict[str, Any], delivery_id: str = "unknown") -> Optional[Tuple[int, str, int, list[Dict[str, str]]]]:
     """
     Parses the JSON payload from a Pull Request webhook.
     Returns a tuple of (pr_number, repo_full_name, installation_id, ai_context)
@@ -96,9 +105,9 @@ def parse_pull_request_payload(payload: Dict[str, Any], delivery_id: str = "unkn
 
         logger.info(f"[Delivery: {delivery_id}] Webhook received for PR #{pr_number} in {repo_full_name}")
 
-        ai_context = extract_ai_context(pr_body)
+        ai_contexts = extract_all_ai_contexts(pr_body)
 
-        return (pr_number, repo_full_name, installation_id, ai_context)
+        return (pr_number, repo_full_name, installation_id, ai_contexts)
     except ValidationError as e:
         logger.warning(f"[Delivery: {delivery_id}] Payload missing required fields or format is invalid: {e}")
         return None

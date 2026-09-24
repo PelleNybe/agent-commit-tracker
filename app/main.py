@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks
+from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks, HTTPException
+from app.database import log_ai_commit, get_metrics, init_db
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 import logging
@@ -133,7 +134,7 @@ async def github_webhook(
     if parsed_data:
         pr_number, repo_full_name, installation_id, ai_context = parsed_data
 
-        if ai_context is None:
+        if not ai_context:
             logger.info(f"[Delivery: {delivery_id}] No AI Context found for PR #{pr_number}. Ignored.")
             return JSONResponse(content={"status": "success", "message": "No AI Context found. Ignored."})
 
@@ -144,10 +145,36 @@ async def github_webhook(
             installation_id=installation_id,
             repo_full_name=repo_full_name,
             pr_number=pr_number,
-            ai_context=ai_context,
+            ai_contexts=ai_context,
             delivery_id=delivery_id
+        )
+
+        # Log to database asynchronously
+        background_tasks.add_task(
+            log_ai_commit,
+            repo_full_name=repo_full_name,
+            pr_number=pr_number,
+            action=action,
+            ai_contexts=ai_context
         )
 
         return JSONResponse(content={"status": "success", "message": f"Comment task queued for PR #{pr_number}"})
     else:
         return JSONResponse(status_code=400, content={"status": "error", "message": "Failed to parse PR payload"})
+
+# Feature 5: Historical AI-Contribution Metrics (Headless Export)
+import os
+API_KEY = os.environ.get("METRICS_API_KEY", "default-secret-key")
+
+def verify_api_key(x_api_key: str = Header(...)):
+    if x_api_key != API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API Key")
+
+@app.get("/metrics")
+async def metrics_export(api_key: str = Depends(verify_api_key)):
+    try:
+        metrics = get_metrics()
+        return {"status": "success", "data": metrics}
+    except Exception as e:
+        logger.error(f"Error fetching metrics: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
