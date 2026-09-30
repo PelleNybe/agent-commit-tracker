@@ -133,18 +133,24 @@ class GitHubAppClient:
 
                 verification_result = LlmAuditor.analyze_diff(latest_context.get('instruction', ''), diff_text)
 
+                verification_color = "🟢" if verification_result.get('score', 0) >= 80 else ("🟡" if verification_result.get('score', 0) >= 50 else "🔴")
+
                 comment_body = (
                     f"{TRACKER_HEADER}\n\n"
-                    "> **AI-Generated Context Detected (Timeline)**\n"
                     f"{risk_badge}\n"
+                    "### 🔍 AI Context Timeline\n"
                     "| ⏱️ Step | 📝 Type | 💡 Instruction |\n"
-                    "|---|---|---|\n"
+                    "|:---:|---|---|\n"
                     f"{table_rows}\n"
-                    "> **Verification & Audit (Latest Step)**\n"
-                    f"- **Score:** {verification_result.get('score', 'N/A')}/100\n"
-                    f"- **Summary:** {self._sanitize_markdown_table_cell(verification_result.get('summary', ''))}\n\n"
+                    "<details>\n"
+                    f"<summary><b>🛡️ Automated Audit Result: {verification_result.get('score', 'N/A')}/100 {verification_color}</b></summary>\n"
+                    "\n"
+                    f"> **Latest Instruction:** {safe_instruction}\n"
+                    "> \n"
+                    f"> **Analysis:** {self._sanitize_markdown_table_cell(verification_result.get('summary', ''))}\n"
+                    "</details>\n\n"
                     "---\n"
-                    "*Powered by [Agent-Commit Tracker](https://github.com/PelleNybe/Agent-Commit-Tracker)*"
+                    "<sub>*Tracked autonomously by [Agent-Commit Tracker](https://github.com/PelleNybe/Agent-Commit-Tracker) | [Corax CoLAB](https://coraxcolab.com)*</sub>"
                 )
 
                 # Search for an existing comment
