@@ -9,6 +9,7 @@
 ![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?logo=google-cloud&logoColor=white)
+![AI Commits Tracked](https://your-cloud-run-url.com/badge)
 
 Agent-Commit Tracker is a custom, webhook-driven GitHub App that brings transparency to AI-generated code. It autonomously listens for Pull Request events, parses the PR body for hidden AI-generated context (stored in HTML comments), and automatically posts a cleanly formatted Markdown table as a comment in the PR thread.
 
@@ -32,7 +33,7 @@ The app will instantly intercept the webhook, parse the hidden block, and post t
 
 ### 📸 Preview
 
-[INSERT LATEST GUI SCREENSHOT HERE]
+![Agent-Commit Tracker Report](assets/pr_comment_screenshot.svg)
 
 ## 🚀 Key Features
 
