@@ -1,125 +1,213 @@
-from fastapi import FastAPI, Request, Depends, Header, BackgroundTasks, HTTPException
-from contextlib import asynccontextmanager
-from app.database import log_ai_commit, get_metrics, init_db
-from fastapi.responses import JSONResponse
-from fastapi import Response
-from fastapi.responses import HTMLResponse
-
-from dotenv import load_dotenv
+import asyncio
 import logging
+import secrets
 import time
-from typing import Optional
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
-from typing import Dict, Any
+
+from app.config import get_settings
+from app.database import (
+    get_metrics,
+    get_repo_tracked_count,
+    init_db,
+    log_ai_commit,
+    log_marketplace_event,
+)
+from app.github_client import GitHubAppClient
+from app.logging_config import configure_logging
+from app.parser import parse_pull_request_payload
+from app.security import (
+    validate_github_webhook,
+    validate_marketplace_webhook,
+    verify_api_key,
+)
+from app.templates import (
+    render_badge_svg,
+    render_dashboard_page,
+    render_landing_page,
+    render_privacy_page,
+    render_setup_page,
+    render_terms_page,
+)
+
+_settings = get_settings()
+configure_logging(level=_settings.log_level, log_format=_settings.log_format)
+logger = logging.getLogger(__name__)
+
+MARKETPLACE_ACTIONS = frozenset(
+    {"purchased", "changed", "pending_change", "pending_change_cancelled", "cancelled"}
+)
+
 
 class HealthResponse(BaseModel):
     status: str = Field(..., json_schema_extra={"example": "ok"})
 
+
 class MetricsData(BaseModel):
     total_prs_tracked: int = Field(..., ge=0)
-    ai_types_breakdown: Dict[str, int]
+    ai_types_breakdown: dict[str, int]
+
 
 class MetricsResponse(BaseModel):
     status: str = Field(..., json_schema_extra={"example": "success"})
     data: MetricsData
 
 
-from app.security import validate_github_webhook
-from app.parser import parse_pull_request_payload
-from app.github_client import GitHubAppClient
-
-# Load environment variables
-load_dotenv()
-
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-# Disable OpenAPI docs (Swagger, ReDoc) as this is a headless internal microservice.
-# This reduces memory footprint and minimizes attack surface.
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: Initialize the database
-    init_db()
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Initialize async resources on startup and release on shutdown."""
+    await init_db()
+    application.state.github_client = GitHubAppClient()
     yield
-    # Shutdown: Clean up resources if needed
+
 
 app = FastAPI(
     lifespan=lifespan,
     title="Agent-Commit Tracker",
-    description="A microservice to track AI agent commits.",
+    description="Autonomous GitHub App for tracking and auditing AI-generated Pull Requests.",
+    version="1.0.0",
     docs_url=None,
     redoc_url=None,
-    openapi_url=None
+    openapi_url=None,
 )
 
-github_client = GitHubAppClient()
 
-import uuid
+def get_github_client(request: Request) -> GitHubAppClient:
+    """Retrieve the initialized GitHubAppClient from application state."""
+    client: GitHubAppClient | None = getattr(request.app.state, "github_client", None)
+    if client is None:
+        client = GitHubAppClient()
+        request.app.state.github_client = client
+    return client
+
 
 @app.middleware("http")
-async def global_exception_and_security_middleware(request: Request, call_next):
-    """
-    Middleware to add security headers to all responses, log request timing,
-    catch unhandled exceptions, and enforce payload size limits to prevent DoS.
-    """
+async def global_exception_and_security_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Enforce payload size limits, inject CSP nonces & security headers, and log timing."""
     start_time = time.perf_counter()
-    delivery_id = request.headers.get("X-GitHub-Delivery")
-    if not delivery_id:
-        delivery_id = f"generated-{uuid.uuid4()}"
-    # Enforce maximum payload size (e.g., 2MB) and require Content-Length
-    if request.method in ["POST", "PUT", "PATCH"]:
+    delivery_id = request.headers.get("X-GitHub-Delivery") or f"generated-{uuid.uuid4()}"
+    csp_nonce = secrets.token_urlsafe(16)
+    request.state.csp_nonce = csp_nonce
+
+    max_payload = get_settings().max_payload_bytes
+    if request.method in {"POST", "PUT", "PATCH"}:
         content_length = request.headers.get("Content-Length")
         if not content_length:
-            logger.warning(f"[Delivery: {delivery_id}] Missing Content-Length header")
-            return JSONResponse(
+            logger.warning("[Delivery: %s] Missing Content-Length header", delivery_id)
+            response: Response = JSONResponse(
                 status_code=411,
-                content={"status": "error", "message": "Length Required"}
+                content={"status": "error", "message": "Length Required"},
             )
+            return _apply_security_headers(response, request.url.path, csp_nonce)
+
         try:
-            if int(content_length) > 2 * 1024 * 1024:
-                logger.warning(f"[Delivery: {delivery_id}] Payload too large: {content_length} bytes")
-                return JSONResponse(
-                    status_code=413,
-                    content={"status": "error", "message": "Payload too large"}
+            parsed_length = int(content_length)
+            if parsed_length < 0:
+                raise ValueError("Negative Content-Length")
+            if parsed_length > max_payload:
+                logger.warning(
+                    "[Delivery: %s] Payload too large: %d bytes",
+                    delivery_id,
+                    parsed_length,
                 )
+                response = JSONResponse(
+                    status_code=413,
+                    content={"status": "error", "message": "Payload too large"},
+                )
+                return _apply_security_headers(response, request.url.path, csp_nonce)
         except ValueError:
-            return JSONResponse(
+            response = JSONResponse(
                 status_code=400,
-                content={"status": "error", "message": "Invalid Content-Length"}
+                content={"status": "error", "message": "Invalid Content-Length"},
             )
+            return _apply_security_headers(response, request.url.path, csp_nonce)
 
     try:
         response = await call_next(request)
     except Exception as exc:
-        logger.error(f"[Delivery: {delivery_id}] Unhandled exception during request {request.method} {request.url.path}: {exc}", exc_info=True)
+        logger.error(
+            "[Delivery: %s] Unhandled exception during %s %s: %s",
+            delivery_id,
+            request.method,
+            request.url.path,
+            exc,
+            exc_info=True,
+        )
         response = JSONResponse(
             status_code=500,
-            content={"status": "error", "message": "Internal server error"}
+            content={"status": "error", "message": "Internal server error"},
         )
 
     process_time = time.perf_counter() - start_time
     if request.url.path != "/health":
-        logger.info(f"[Delivery: {delivery_id}] Request: {request.method} {request.url.path} - Completed in {process_time:.4f}s")
+        logger.info(
+            "[Delivery: %s] %s %s -> %d (%.4fs)",
+            delivery_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            process_time,
+        )
 
+    return _apply_security_headers(response, request.url.path, csp_nonce)
+
+
+def _apply_security_headers(response: Response, path: str, csp_nonce: str) -> Response:
+    """Attach modern OWASP security headers and route-appropriate cache policy."""
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    response.headers["Content-Security-Policy"] = "default-src 'self'"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'none'; style-src 'nonce-{csp_nonce}'; img-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    response.headers["Cache-Control"] = "no-store"
-
+    if path.startswith("/badge"):
+        response.headers["Cache-Control"] = "public, max-age=300"
+    else:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
+async def _process_pull_request_task(
+    gh_client: GitHubAppClient,
+    installation_id: int,
+    repo_full_name: str,
+    pr_number: int,
+    action: str,
+    ai_contexts: list[dict[str, str]],
+    delivery_id: str,
+) -> None:
+    """Run PR audit/auto-detection off the event loop and persist metrics if AI was detected."""
+    resolved_contexts = await asyncio.to_thread(
+        gh_client.post_pr_comment,
+        installation_id=installation_id,
+        repo_full_name=repo_full_name,
+        pr_number=pr_number,
+        ai_contexts=ai_contexts,
+        delivery_id=delivery_id,
+    )
+    if resolved_contexts:
+        await log_ai_commit(
+            repo_full_name=repo_full_name,
+            pr_number=pr_number,
+            action=action,
+            ai_contexts=resolved_contexts,
+        )
+
+
 @app.get("/health", response_model=HealthResponse)
-async def health_check():
-    """
-    Health check endpoint for container orchestrators (e.g., Google Cloud Run, Kubernetes).
-    """
+async def health_check() -> dict[str, str]:
+    """Liveness/readiness endpoint for container orchestrators and uptime monitors."""
     return {"status": "ok"}
 
 
@@ -127,214 +215,242 @@ async def health_check():
 async def github_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
-    x_github_event: Optional[str] = Header(None),
-    x_github_delivery: Optional[str] = Header(None),
-    is_valid: bool = Depends(validate_github_webhook)
-):
-    """
-    Endpoint to receive GitHub webhooks.
-    """
+    x_github_event: str | None = Header(default=None),
+    x_github_delivery: str | None = Header(default=None),
+    _is_valid: bool = Depends(validate_github_webhook),
+    gh_client: GitHubAppClient = Depends(get_github_client),
+) -> JSONResponse:
+    """Receive and process verified GitHub App webhook events."""
     delivery_id = x_github_delivery or f"generated-{uuid.uuid4()}"
 
+    if x_github_event == "ping":
+        logger.info("[Delivery: %s] Received GitHub App ping event", delivery_id)
+        return JSONResponse(content={"status": "success", "message": "pong"})
+
+    if x_github_event == "installation":
+        try:
+            install_payload = await request.json()
+            install_action = str(install_payload.get("action", "unknown"))
+        except Exception:
+            install_action = "unknown"
+        logger.info(
+            "[Delivery: %s] Processed GitHub App installation event: %s",
+            delivery_id,
+            install_action,
+        )
+        return JSONResponse(
+            content={"status": "success", "message": f"Installation '{install_action}' recorded"}
+        )
+
     if x_github_event != "pull_request":
-        logger.info(f"[Delivery: {delivery_id}] Ignoring non-pull_request event: {x_github_event}")
+        logger.info(
+            "[Delivery: %s] Ignoring non-pull_request event: %s",
+            delivery_id,
+            x_github_event,
+        )
         return JSONResponse(content={"status": "success", "message": "Event ignored"})
 
     try:
         payload = await request.json()
-    except Exception as e:
-        logger.error(f"[Delivery: {delivery_id}] Failed to parse JSON body: {e}")
-        return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body"})
+    except Exception as exc:
+        logger.error("[Delivery: %s] Failed to parse JSON body: %s", delivery_id, exc)
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Invalid JSON body"},
+        )
 
     if not isinstance(payload, dict):
-        logger.error(f"[Delivery: {delivery_id}] JSON payload is not a dictionary")
-        return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid JSON body format"})
+        logger.error("[Delivery: %s] JSON payload is not a dictionary", delivery_id)
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Invalid JSON body format"},
+        )
 
-    action = payload.get("action", "").lower().strip()
-    if action not in ["opened", "synchronize", "edited"]:
-        logger.info(f"[Delivery: {delivery_id}] Ignoring pull_request action: {action}")
+    action = str(payload.get("action", "")).lower().strip()
+    if action not in {"opened", "synchronize", "edited"}:
+        logger.info("[Delivery: %s] Ignoring pull_request action: %s", delivery_id, action)
         return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
-    # Process the payload synchronously
     parsed_data = parse_pull_request_payload(payload, delivery_id)
-
-    if parsed_data:
-        pr_number, repo_full_name, installation_id, ai_context = parsed_data
-
-        if not ai_context:
-            logger.info(f"[Delivery: {delivery_id}] No AI Context found for PR #{pr_number}. Ignored.")
-            return JSONResponse(content={"status": "success", "message": "No AI Context found. Ignored."})
-
-        # Post the comment to the PR in a background task
-        # This prevents blocking the webhook response while waiting for the GitHub API
-        background_tasks.add_task(
-            github_client.post_pr_comment,
-            installation_id=installation_id,
-            repo_full_name=repo_full_name,
-            pr_number=pr_number,
-            ai_contexts=ai_context,
-            delivery_id=delivery_id
+    if not parsed_data:
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Failed to parse PR payload"},
         )
 
-        # Log to database asynchronously
-        background_tasks.add_task(
-            log_ai_commit,
-            repo_full_name=repo_full_name,
-            pr_number=pr_number,
-            action=action,
-            ai_contexts=ai_context
+    pr_number, repo_full_name, installation_id, ai_context = parsed_data
+
+    # Queue background audit task even when explicit AI comments are absent so
+    # Zero-Config Auto-Detection can inspect commit trailers and branch names.
+    background_tasks.add_task(
+        _process_pull_request_task,
+        gh_client=gh_client,
+        installation_id=installation_id,
+        repo_full_name=repo_full_name,
+        pr_number=pr_number,
+        action=action,
+        ai_contexts=ai_context,
+        delivery_id=delivery_id,
+    )
+
+    return JSONResponse(
+        content={"status": "success", "message": f"Audit task queued for PR #{pr_number}"}
+    )
+
+
+@app.post("/marketplace/webhook")
+async def github_marketplace_webhook(
+    request: Request,
+    x_github_event: str | None = Header(default=None),
+    x_github_delivery: str | None = Header(default=None),
+    _is_valid: bool = Depends(validate_marketplace_webhook),
+) -> JSONResponse:
+    """Receive and persist verified GitHub Marketplace purchase lifecycle webhooks."""
+    delivery_id = x_github_delivery or f"generated-{uuid.uuid4()}"
+
+    if x_github_event == "ping":
+        logger.info("[Delivery: %s] Received Marketplace ping event", delivery_id)
+        return JSONResponse(content={"status": "success", "message": "pong"})
+
+    if x_github_event != "marketplace_purchase":
+        logger.info(
+            "[Delivery: %s] Ignoring non-marketplace_purchase event: %s",
+            delivery_id,
+            x_github_event,
+        )
+        return JSONResponse(content={"status": "success", "message": "Event ignored"})
+
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        logger.error("[Delivery: %s] Invalid Marketplace JSON payload: %s", delivery_id, exc)
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Invalid JSON body"},
         )
 
-        return JSONResponse(content={"status": "success", "message": f"Comment task queued for PR #{pr_number}"})
-    else:
-        return JSONResponse(status_code=400, content={"status": "error", "message": "Failed to parse PR payload"})
+    if not isinstance(payload, dict):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Invalid JSON body format"},
+        )
 
-# Feature 5: Historical AI-Contribution Metrics (Headless Export)
-import os
-API_KEY = os.environ.get("METRICS_API_KEY", "default-secret-key")
+    action = str(payload.get("action", "")).lower().strip()
+    if action not in MARKETPLACE_ACTIONS:
+        logger.info("[Delivery: %s] Ignoring unknown Marketplace action: %s", delivery_id, action)
+        return JSONResponse(content={"status": "success", "message": f"Action '{action}' ignored"})
 
-def verify_api_key(x_api_key: str = Header(...)):
-    if x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    purchase = payload.get("marketplace_purchase")
+    if not isinstance(purchase, dict):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "error", "message": "Missing marketplace_purchase object"},
+        )
+
+    account = purchase.get("account") or {}
+    plan = purchase.get("plan") or {}
+    account_id = int(account.get("id", 0))
+    account_login = str(account.get("login", "unknown"))
+    account_type = str(account.get("type", "User"))
+    plan_id = int(plan.get("id", 0))
+    plan_name = str(plan.get("name", "Free"))
+    effective_date = payload.get("effective_date")
+
+    # Persist synchronously before returning 200 (GitHub does not retry failed Marketplace events)
+    await log_marketplace_event(
+        delivery_id=delivery_id,
+        action=action,
+        account_id=account_id,
+        account_login=account_login,
+        account_type=account_type,
+        plan_id=plan_id,
+        plan_name=plan_name,
+        effective_date=str(effective_date) if effective_date else None,
+    )
+
+    logger.info(
+        "[Delivery: %s] Recorded Marketplace event '%s' for %s (%s) on plan '%s'",
+        delivery_id,
+        action,
+        account_login,
+        account_type,
+        plan_name,
+    )
+    return JSONResponse(
+        content={"status": "success", "message": f"Marketplace action '{action}' recorded"}
+    )
+
 
 @app.get("/metrics", response_model=MetricsResponse)
-async def metrics_export(api_key: str = Depends(verify_api_key)):
+async def metrics_export(_api_key: str = Depends(verify_api_key)) -> dict[str, object]:
+    """Export aggregated AI contribution metrics as JSON (API-key protected)."""
     try:
         metrics = await get_metrics()
         return {"status": "success", "data": metrics}
-    except Exception as e:
-        logger.error(f"Error fetching metrics: {e}")
-        raise HTTPException(status_code=500, detail="Internal Server Error")
+    except Exception as exc:
+        logger.error("Error fetching metrics: %s", exc)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from exc
+
 
 @app.get("/", response_class=HTMLResponse)
-async def root():
-    return """
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Agent-Commit Tracker</title>
-        <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #0d1117; color: #c9d1d9; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-            .container { text-align: center; padding: 2rem; background: #161b22; border: 1px solid #30363d; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); max-width: 600px; }
-            h1 { color: #58a6ff; margin-bottom: 0.5rem; }
-            p { font-size: 1.1rem; line-height: 1.5; color: #8b949e; }
-            .badge { display: inline-block; padding: 4px 8px; margin-top: 1rem; border-radius: 2em; background-color: rgba(46,160,67,0.15); color: #3fb950; font-weight: 600; font-size: 0.9em; border: 1px solid rgba(46,160,67,0.4); }
-            a { color: #58a6ff; text-decoration: none; }
-            a:hover { text-decoration: underline; }
-            .footer { margin-top: 2rem; font-size: 0.85rem; color: #484f58; }
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <h1>Agent-Commit Tracker</h1>
-            <p>The microservice is running successfully.</p>
-            <div class="badge">Status: Online</div>
-            <p style="margin-top: 2rem;">Listening for GitHub Webhooks to track and audit AI-generated code.</p>
-            <div class="footer">
-                Developed by <a href="https://pellenybe.github.io" target="_blank">Pelle Nyberg</a> | <a href="https://coraxcolab.com" target="_blank">Corax CoLAB</a>
-            </div>
-        </div>
-    </body>
-    </html>
-    """
+async def root(request: Request) -> HTMLResponse:
+    """Serve the microservice status landing page."""
+    nonce = getattr(request.state, "csp_nonce", "")
+    return HTMLResponse(content=render_landing_page(nonce))
+
+
+@app.get("/setup", response_class=HTMLResponse)
+async def setup_page(
+    request: Request,
+    installation_id: str | None = None,
+    setup_action: str | None = None,
+) -> HTMLResponse:
+    """Serve the GitHub Marketplace post-installation Setup URL page."""
+    nonce = getattr(request.state, "csp_nonce", "")
+    return HTMLResponse(content=render_setup_page(nonce, installation_id, setup_action))
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_page(request: Request) -> HTMLResponse:
+    """Serve the Privacy Policy page required for GitHub Marketplace listings."""
+    nonce = getattr(request.state, "csp_nonce", "")
+    return HTMLResponse(content=render_privacy_page(nonce))
+
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms_page(request: Request) -> HTMLResponse:
+    """Serve the Terms of Service page for GitHub Marketplace listings."""
+    nonce = getattr(request.state, "csp_nonce", "")
+    return HTMLResponse(content=render_terms_page(nonce))
+
 
 @app.get("/dashboard", response_class=HTMLResponse)
-async def dashboard_ui(api_key: str = Depends(verify_api_key)):
+async def dashboard_ui(
+    request: Request,
+    _api_key: str = Depends(verify_api_key),
+) -> HTMLResponse:
+    """Serve the authenticated HTML metrics dashboard."""
     metrics = await get_metrics()
-    total = metrics["total_prs_tracked"]
-    breakdown = metrics["ai_types_breakdown"]
+    nonce = getattr(request.state, "csp_nonce", "")
+    html_content = render_dashboard_page(
+        total=metrics["total_prs_tracked"],
+        breakdown=metrics["ai_types_breakdown"],
+        nonce=nonce,
+    )
+    return HTMLResponse(content=html_content)
 
-    # Generate simple CSS bars
-    bars_html = ""
-    if breakdown:
-        max_val = max(breakdown.values())
-        for m_type, m_count in sorted(breakdown.items(), key=lambda item: item[1], reverse=True):
-            width = max(5, int((m_count / max_val) * 100))
-            bars_html += f"""
-            <div class="bar-row">
-                <div class="bar-label">{m_type} ({m_count})</div>
-                <div class="bar-container">
-                    <div class="bar" style="width: {width}%;"></div>
-                </div>
-            </div>
-            """
-    else:
-        bars_html = "<p class='empty-state'>No AI commits tracked yet.</p>"
-
-    return f"""
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Metrics Dashboard | Agent-Commit Tracker</title>
-        <style>
-            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #0d1117; color: #c9d1d9; margin: 0; padding: 2rem; }}
-            .container {{ max-width: 800px; margin: 0 auto; background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 2rem; }}
-            h1, h2 {{ color: #58a6ff; border-bottom: 1px solid #21262d; padding-bottom: 0.5rem; }}
-            .stat-box {{ display: inline-block; background: #21262d; border: 1px solid #30363d; border-radius: 6px; padding: 1.5rem 2rem; text-align: center; margin-bottom: 2rem; }}
-            .stat-number {{ font-size: 3rem; font-weight: bold; color: #3fb950; line-height: 1; margin: 0.5rem 0; }}
-            .stat-label {{ color: #8b949e; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; }}
-            .bar-row {{ margin-bottom: 1rem; }}
-            .bar-label {{ margin-bottom: 0.25rem; font-size: 0.9rem; font-weight: 600; }}
-            .bar-container {{ width: 100%; background-color: #21262d; border-radius: 4px; overflow: hidden; }}
-            .bar {{ height: 24px; background-color: #a371f7; border-radius: 4px; transition: width 0.5s ease-in-out; }}
-            .empty-state {{ color: #8b949e; font-style: italic; }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <h1>Agent-Commit Metrics</h1>
-
-            <div class="stat-box">
-                <div class="stat-label">Total Tracked</div>
-                <div class="stat-number">{total}</div>
-            </div>
-
-            <h2>AI Contribution Types</h2>
-            <div class="chart">
-                {bars_html}
-            </div>
-        </div>
-    </body>
-    </html>
-    """
 
 @app.get("/badge")
-async def badge_ui():
+async def badge_ui(label: str = "AI Commits") -> Response:
+    """Serve a dynamic shields.io-style SVG badge of total tracked AI commits."""
     metrics = await get_metrics()
-    total = metrics["total_prs_tracked"]
+    svg = render_badge_svg(metrics["total_prs_tracked"], label=label)
+    return Response(content=svg, media_type="image/svg+xml")
 
-    # Simple SVG badge generation (similar to shields.io style)
-    label = "AI Commits"
-    value = str(total)
 
-    # Calculate widths roughly
-    label_width = len(label) * 7 + 10
-    value_width = len(value) * 8 + 14
-    total_width = label_width + value_width
-
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="20">
-  <linearGradient id="b" x2="0" y2="100%">
-    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
-    <stop offset="1" stop-opacity=".1"/>
-  </linearGradient>
-  <mask id="a">
-    <rect width="{total_width}" height="20" rx="3" fill="#fff"/>
-  </mask>
-  <g mask="url(#a)">
-    <rect width="{label_width}" height="20" fill="#555"/>
-    <rect x="{label_width}" width="{value_width}" height="20" fill="#007ec6"/>
-    <rect width="{total_width}" height="20" fill="url(#b)"/>
-  </g>
-  <g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11">
-    <text x="{label_width/2}" y="15" fill="#010101" fill-opacity=".3">{label}</text>
-    <text x="{label_width/2}" y="14">{label}</text>
-    <text x="{label_width + value_width/2}" y="15" fill="#010101" fill-opacity=".3">{value}</text>
-    <text x="{label_width + value_width/2}" y="14">{value}</text>
-  </g>
-</svg>"""
-
+@app.get("/badge/{owner}/{repo}")
+async def repo_badge_ui(owner: str, repo: str, label: str = "AI Tracked PRs") -> Response:
+    """Serve a per-repository dynamic SVG badge for embedding in repository READMEs."""
+    count = await get_repo_tracked_count(f"{owner}/{repo}")
+    svg = render_badge_svg(count, label=label)
     return Response(content=svg, media_type="image/svg+xml")

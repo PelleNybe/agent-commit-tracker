@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Agent-Commit Tracker
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of what the bug is.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Steps to reproduce the behavior (include sanitized webhook payload if applicable).
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What you expected to happen.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Python version, deployment target (Docker, Fly.io, Railway, VPS, local), etc.
+      placeholder: "Python 3.14, Docker Compose on Ubuntu"

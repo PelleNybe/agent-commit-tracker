@@ -29,7 +29,7 @@
   <text class="text normal" x="40" y="85">🤖 <tspan class="bold">Agent-Commit Tracker Report</tspan></text>
 
   <line x1="40" y1="105" x2="40" y2="125" stroke="#30363d" stroke-width="4"/>
-  <text class="text bold" x="55" y="120">AI-Generated Context Detected (Timeline)</tspan></text>
+  <text class="text bold" x="55" y="120">AI-Generated Context Detected (Timeline)</text>
 
   <text class="text badge" x="40" y="150">> ⚠️ High Risk: Modified critical configuration files: `requirements.txt`</text>
 
@@ -54,7 +54,7 @@
   <text class="text table-cell" x="250" y="250">Use aiosqlite for non-blocking db access</text>
 
   <line x1="40" y1="285" x2="40" y2="305" stroke="#30363d" stroke-width="4"/>
-  <text class="text bold" x="55" y="300">Verification &amp; Audit (Latest Step)</tspan></text>
+  <text class="text bold" x="55" y="300">Verification &amp; Audit (Latest Step)</text>
 
   <text class="text normal" x="40" y="330">• <tspan class="bold">Score:</tspan> 85/100</text>
   <text class="text normal" x="40" y="350">• <tspan class="bold">Summary:</tspan> Excellent match: Added code strongly aligns with the instruction.</text>

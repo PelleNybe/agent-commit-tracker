@@ -1,6 +1,0 @@
-fastapi
-uvicorn
-pygithub
-python-dotenv
-cryptography
-aiosqlite==0.22.1
