@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import aiosqlite
@@ -16,6 +17,8 @@ def _get_db_path() -> str:
 async def init_db(db_path: str | None = None) -> None:
     """Initialize SQLite schema asynchronously with WAL mode and indexes."""
     path = db_path or _get_db_path()
+    if path != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(path, timeout=10.0) as db:
         await db.execute("PRAGMA journal_mode=WAL;")
         await db.execute("PRAGMA synchronous=NORMAL;")

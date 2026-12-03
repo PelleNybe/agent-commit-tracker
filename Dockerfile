@@ -24,7 +24,8 @@ FROM python:3.14-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \
-    PORT=8080
+    PORT=8080 \
+    DB_PATH=/app/data/metrics.db
 
 # Create a non-root user and writable data directory
 RUN groupadd --system --gid 1001 appuser && \

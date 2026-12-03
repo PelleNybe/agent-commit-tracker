@@ -9,6 +9,8 @@ services:
     envVars:
       - key: PORT
         value: "8080"
+      - key: DB_PATH
+        value: /app/data/metrics.db
       - key: ENVIRONMENT
         value: production
       - key: LOG_FORMAT
