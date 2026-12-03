@@ -62,7 +62,8 @@ class GitHubAppClient:
             logger.error("GITHUB_APP_ID is not set. GitHubAppClient is disabled.")
             self.is_configured = False
 
-        self.private_key = settings.github_private_key or ""
+        raw_key = settings.github_private_key or ""
+        self.private_key = raw_key.replace("\\n", "\n").strip()
         if not self.private_key:
             key_path = Path(self.private_key_path)
             if key_path.is_file():
