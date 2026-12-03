@@ -10,7 +10,12 @@
     <a href="https://github.com/PelleNybe/agent-commit-tracker/actions/workflows/ci.yml">
       <img src="https://github.com/PelleNybe/agent-commit-tracker/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
     </a>
-    <img src="https://img.shields.io/badge/GitHub_App-Marketplace_Ready-24292F?logo=github&logoColor=white" alt="GitHub Marketplace Ready" />
+    <a href="https://github.com/apps/agent-commit-tracker">
+      <img src="https://img.shields.io/badge/GitHub_App-Install_Now-24292F?logo=github&logoColor=white" alt="Install GitHub App" />
+    </a>
+    <a href="https://agent-commit-tracker.onrender.com">
+      <img src="https://agent-commit-tracker.onrender.com/badge/PelleNybe/agent-commit-tracker" alt="AI Tracked PRs" />
+    </a>
     <img src="https://img.shields.io/badge/Python-3.14+-3776AB?logo=python&logoColor=white" alt="Python 3.14+" />
     <img src="https://img.shields.io/badge/FastAPI-0.165+-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
     <img src="https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white" alt="Docker GHCR" />
@@ -31,8 +36,16 @@ Modern engineering teams ship code alongside autonomous AI coding agents every d
 ### Preview
 
 <div align="center">
-  <img src="assets/pr_comment_screenshot.svg" alt="Agent-Commit Tracker Pull Request Report Preview" width="760" />
+  <img src="assets/marketplace_screenshot_1.png" alt="Agent-Commit Tracker Pull Request Audit Report" width="840" />
+  <br /><br />
+  <img src="assets/marketplace_screenshot_2.png" alt="Agent-Commit Tracker Configuration, Dashboard & Badges" width="840" />
 </div>
+
+### Install in Seconds
+
+1. Visit the **[Agent-Commit Tracker GitHub App](https://github.com/apps/agent-commit-tracker)** and click **Install**.
+2. Choose all repositories or specific repositories.
+3. Open a Pull Request with any supported AI coding agent—or embed an explicit `<!-- AI Context: ... -->` comment—and watch the automated audit report appear automatically.
 
 ---
 
@@ -109,7 +122,7 @@ ignore_paths:
 Showcase AI transparency in any repository's README:
 
 ```markdown
-![AI Tracked PRs](https://<your-domain>/badge/<owner>/<repo>)
+[![AI Tracked PRs](https://agent-commit-tracker.onrender.com/badge/<owner>/<repo>)](https://github.com/apps/agent-commit-tracker)
 ```
 
 ---
