@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: agent-commit-tracker
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+      - key: GITHUB_APP_ID
+        value: "3886860"
+      - key: GITHUB_WEBHOOK_SECRET
+        sync: false
+      - key: GITHUB_MARKETPLACE_WEBHOOK_SECRET
+        sync: false
+      - key: GITHUB_PRIVATE_KEY
+        sync: false
+      - key: METRICS_API_KEY
+        generateValue: true
