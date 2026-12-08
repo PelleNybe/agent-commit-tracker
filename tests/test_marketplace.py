@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import aiosqlite
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 
 
-def _sign(secret: str, payload: dict[str, object]) -> tuple[bytes, str]:
+def _sign(secret: str, payload: Mapping[str, object]) -> tuple[bytes, str]:
     body = json.dumps(payload).encode("utf-8")
     mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
     return body, f"sha256={mac.hexdigest()}"

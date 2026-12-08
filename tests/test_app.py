@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 
 import httpx
 import pytest
@@ -12,7 +13,7 @@ from app.database import log_ai_commit
 from app.main import app
 
 
-def _sign_payload(secret: str, payload: dict[str, object]) -> tuple[bytes, str]:
+def _sign_payload(secret: str, payload: Mapping[str, object]) -> tuple[bytes, str]:
     body = json.dumps(payload).encode("utf-8")
     mac = hmac.new(secret.encode("utf-8"), msg=body, digestmod=hashlib.sha256)
     return body, f"sha256={mac.hexdigest()}"
