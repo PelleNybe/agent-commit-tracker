@@ -17,7 +17,7 @@
       <img src="https://agent-commit-tracker.onrender.com/badge/PelleNybe/agent-commit-tracker" alt="AI Tracked PRs" />
     </a>
     <img src="https://img.shields.io/badge/Python-3.14+-3776AB?logo=python&logoColor=white" alt="Python 3.14+" />
-    <img src="https://img.shields.io/badge/FastAPI-0.165+-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/FastAPI-0.168+-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
     <img src="https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white" alt="Docker GHCR" />
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT License" />

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Upgraded runtime and development dependencies to latest compatible versions (`fastapi 0.168.4`, `starlette 1.11.2`, `uvicorn 0.58.0`, `uvloop 0.24.0`, `PyYAML 6.0.5`, `mypy 2.5.0`, `ruff 0.17.8`, `types-PyYAML 6.0.12.20261223`, `urllib3 2.8.1`, `idna 3.22`, `opentelemetry-api 1.46.2`).
+- Upgraded `astral-sh/ruff-pre-commit` to `v0.17.8` in `.pre-commit-config.yaml`.
+- Added Dependabot update grouping (`python-minor-and-patch` and `github-actions-updates`) in `.github/dependabot.yml` to reduce PR noise.
+- Enabled `mypy --strict` across both `app/` and `tests/`, unified multi-stage `Dockerfile` Python base images, and added a Docker runtime import smoke test in CI.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added
